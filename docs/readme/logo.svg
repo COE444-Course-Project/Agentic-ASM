@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34" width="96" height="96" role="img" aria-label="Agentic ASM mark: five stops around a loop">
+  <circle cx="17" cy="17" r="12" fill="none" stroke="#8b6fe0" stroke-width="2.5"/>
+  <circle cx="17" cy="5" r="3.2" fill="#ffffff" stroke="#5b3fc0" stroke-width="2.5"/>
+  <circle cx="28.4" cy="13.3" r="3.2" fill="#ffffff" stroke="#5b3fc0" stroke-width="2.5"/>
+  <circle cx="24.1" cy="26.7" r="3.6" fill="#5b3fc0"/>
+  <circle cx="9.9" cy="26.7" r="3.2" fill="#ffffff" stroke="#5b3fc0" stroke-width="2.5"/>
+  <circle cx="5.6" cy="13.3" r="3.2" fill="#ffffff" stroke="#5b3fc0" stroke-width="2.5"/>
+</svg>
