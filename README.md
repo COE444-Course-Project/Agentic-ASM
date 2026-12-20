@@ -10,6 +10,8 @@
 
 [![Remediation 100%][fix-badge]](#results-at-a-glance) [![Legitimate checks 284/284][legit-badge]](#results-at-a-glance) [![VAmPI 8/8][vampi-result-badge]](#vampi-benchmark) [![COE444 course project][course-badge]](#team)
 
+<img src="docs/readme/closed_loop.svg" alt="Animation: a dot travels the Grow, Discover, Attack, Defend, Verify loop while API collections light up as lamps. Round 1 breaches and fixes 3 of 5; in round 2 five more appear, one fix is reverted, and all 5 breached collections are fixed" width="100%">
+
 **Agentic ASM** is a continuous attack-surface assessment system. It asks one research question: *can attacker and
 defender agents repeatedly discover, confirm, remediate and re-test vulnerabilities as an API changes?* A FastAPI lab
 keeps opening new endpoints, some of them deliberately broken. Each round the attacker rediscovers the surface and
@@ -449,6 +451,8 @@ docker compose -f compose.lab.yml up -d --build
 .venv/bin/python run_defender.py --target http://localhost:8000 \
   --apply --policy-file lab-policy/policy.json
 ```
+
+<img src="docs/readme/exploit_replay.svg" alt="Animation: Bob reads Alice's document and gets 200, the defender enforces ownership, Bob's replayed request gets 403, and Alice still gets 200" width="100%">
 
 **How a fix is accepted.** The defender reproduces the issue before applying the matching policy. It checks that
 unauthorized operations are blocked, legitimate operations still work, anonymous invocation is rejected, and mutable
