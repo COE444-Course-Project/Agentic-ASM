@@ -12,11 +12,12 @@
 
 <img src="docs/readme/closed_loop.svg" alt="Animation: a dot travels the Grow, Discover, Attack, Defend, Verify loop while API collections light up as lamps. Round 1 breaches and fixes 3 of 5; in round 2 five more appear, one fix is reverted, and all 5 breached collections are fixed" width="100%">
 
-**Agentic ASM** is a continuous attack-surface assessment system. It asks one research question: *can attacker and
-defender agents repeatedly discover, confirm, remediate and re-test vulnerabilities as an API changes?* A FastAPI lab
-keeps opening new endpoints, some of them deliberately broken. Each round the attacker rediscovers the surface and
-probes every collection with real HTTP requests, the defender applies a policy, replays the exploit, checks that
-legitimate users still get through and rolls back on failure, and an independent reassessment confirms what held.
+**Agentic ASM** asks one question: *can attacker and defender agents keep finding, fixing and re-testing
+vulnerabilities while an API keeps changing?*
+
+A FastAPI lab keeps opening new endpoints, some deliberately broken. Each round, the attacker finds them and probes
+them with real HTTP requests. The defender applies a fix, replays the exploit, checks that legitimate users still get
+through, and rolls back if anything fails. A separate reassessment then confirms what held.
 
 ```bash
 docker compose -f compose.lab.yml up -d --build        # the growing lab
@@ -31,49 +32,35 @@ docker compose -f compose.lab.yml up -d --build        # the growing lab
 | 4 | 20 | 4 | 1 | 5 | 5 | 0 | 40/40 | 1.45 |
 | 5 | 25 | 2 | 1 | 3 | 3 | 0 | 50/50 | 1.45 |
 
-That is the per-round summary that command wrote on [15 November 2026](runs/2026-11-15_09-31-04_loop/SUMMARY.md): 19 of 19
-vulnerabilities fixed with verified repairs, including 4 simulated configuration regressions, and every legitimate
-request still served. Verdicts come from actual HTTP responses, never from a model's own claim.
+In [this run](runs/2026-11-15_09-31-04_loop/SUMMARY.md), all 19 vulnerabilities were fixed and verified, including 4
+simulated regressions, and every legitimate request still worked. Verdicts come from real HTTP responses, never from a
+model's own claim.
 
 <img src="docs/readme/dashboard-closed-loop.jpg" alt="The live dashboard after a 4-round closed loop: the Grow, Discover, Attack, Defend, Verify ring, 24 collection lamps marked fixed or secure, and the round scoreboard with a 100% fix rate and 168 of 168 legitimate checks passed" width="100%">
 
 ---
 
-**Contents**
-
-- [Results at a glance](#results-at-a-glance)
-- [How it works](#how-it-works)
-- [Quick start](#quick-start)
-- [The growing lab](#the-growing-lab)
-- [The attacker](#the-attacker)
-- [The defender](#the-defender)
-- [The closed loop](#the-closed-loop)
-- [The dashboard](#the-dashboard)
-- [Running a live experiment](#running-a-live-experiment)
-- [Metrics](#metrics)
-- [Evaluation harness](#evaluation-harness)
-- [Roadmap and limitations](#roadmap-and-limitations)
-- [Project layout](#project-layout)
-- [Contributing](#contributing)
-- [Team](#team)
+**Contents:** [Results](#results-at-a-glance) · [How it works](#how-it-works) · [Quick start](#quick-start) ·
+[Lab](#the-growing-lab) · [Attacker](#the-attacker) · [Defender](#the-defender) · [Closed loop](#the-closed-loop) ·
+[Dashboard](#the-dashboard) · [Live experiment](#running-a-live-experiment) · [Metrics](#metrics) ·
+[Evaluation](#evaluation-harness) · [Roadmap](#roadmap-and-limitations) · [Layout](#project-layout) ·
+[Contributing](#contributing) · [Team](#team)
 
 ## Results at a glance
 
 | run | what happened |
 |---|---|
-| [21 October 2026, live run](runs/2026-10-21_12-38-52/SUMMARY.md) | 141 collections assessed, 56 vulnerable, **56/56 repairs verified (100%)**, 0 failed patches, 0 rollbacks, **284/284 legitimate-owner checks** passed on reassessment |
-| [15 November 2026, closed loop](runs/2026-11-15_09-31-04_loop/SUMMARY.md) | 5 rounds, 0 → 25 collections, **19/19 vulnerabilities** (15 new exposure + 4 drift regressions) fixed with verified repairs, 150/150 legitimate checks, 0 rollbacks, about 1.1 s per round |
-| [15 November 2026, VAmPI regression](runs/2026-11-15_vampi-regression.md) | **8/8 vulnerable** on the vulnerable instance; all 5 LLM missions flip to defended on the secure instance; 0 inconclusive |
+| [21 October 2026, live run](runs/2026-10-21_12-38-52/SUMMARY.md) | 141 collections, 56 vulnerable, **56/56 repairs verified (100%)**, 0 failed patches, 0 rollbacks, **284/284 legitimate checks** passed |
+| [15 November 2026, closed loop](runs/2026-11-15_09-31-04_loop/SUMMARY.md) | 5 rounds, 0 → 25 collections, **19/19 vulnerabilities** fixed (15 new + 4 regressions), 150/150 legitimate checks, 0 rollbacks, about 1.1 s per round |
+| [15 November 2026, VAmPI regression](runs/2026-11-15_vampi-regression.md) | **8/8 vulnerable** on the vulnerable instance, all 5 LLM missions flip to defended on the secure one, 0 inconclusive |
 
-In the 21 October run one new vulnerable collection appeared while the agents were working, so the final snapshot held
-141 defended collections and one vulnerable one. That separates successful repair of known findings from new
-exposure caused by continued growth. Full raw evidence is stored next to each summary; [`runs/`](runs/README.md)
-lists every recorded run.
+In the October run, one new vulnerable collection appeared while the agents were working, so the final snapshot shows
+141 defended and 1 vulnerable. It counts as new exposure, not a failed repair. Every run's raw evidence is in
+[`runs/`](runs/README.md).
 
-**Scope.** The lab's attacker is a deterministic, known-fixture adapter for eight authorization templates, with an
-optional LLM cross-check on a sample. The defender enforces predefined policies rather than writing source patches.
-Neither establishes general LLM effectiveness or coverage of every API flaw (see
-[limitations](#roadmap-and-limitations)).
+**Scope.** The lab attacker is a deterministic adapter for eight known authorization flaws, with an optional LLM
+cross-check. The defender enforces predefined policies and doesn't write source patches. See
+[limitations](#roadmap-and-limitations).
 
 ## How it works
 
@@ -86,68 +73,51 @@ flowchart LR
     V -- "next round" --> G
 ```
 
-Each round of the closed loop:
-
-1. **Grow.** The lab adds new scenarios at the round boundary. With drift, verified patches are reverted to simulate a
-   configuration regression.
+1. **Grow.** The lab adds new scenarios. With drift, some verified patches are reverted to simulate a regression.
 2. **Discover.** Scout rereads the OpenAPI schema.
-3. **Attack.** The deterministic two-user assessment probes every collection, plus optional LLM missions via Ollama.
-4. **Defend.** Watcher → Analyst → Responder: reproduce, apply the operation-specific policy, replay the exploit, check
-   legitimate users, roll back on failure.
+3. **Attack.** Two test users probe every collection, plus optional LLM missions through Ollama.
+4. **Defend.** Reproduce the issue, apply the policy, replay the exploit, check legitimate users, roll back on failure.
 5. **Verify.** An independent reassessment confirms what held.
 
-There are two targets. The **growing FastAPI lab** is the primary experiment: a surface that keeps changing.
-**[VAmPI][vampi]** stays the fixed external benchmark for regression testing, where reasoning-based LLM modules are the
-exhaustive attacker.
+There are two targets. The **growing lab** is the main experiment. **[VAmPI][vampi]** is the fixed external benchmark,
+attacked mostly by LLM modules.
 
 ### Architecture
 
-```
-run_attacker.py  (CLI)  ─┐
-gui/server.py    (GUI)  ─┼─ VAmPI target ──► orchestrator.run_attacker_round(target, model)
-                         │                       │
-                         │                       ├─► agents/scout.py      recon only, no exploits
-                         │                       │      writes → core/state_store.py (attack_surface.json)
-                         │                       │
-                         │                       ├─► agents/planner.py     orders agents/operator.py's
-                         │                       │      MODULES catalog against the discovered surface
-                         │                       │
-                         │                       └─► agents/operator.py    runs each module (deterministic
-                         │                              HTTP check, or a LangGraph ReAct agent using the
-                         │                              `http_request` MCP tool in tools/http_server.py),
-                         │                              writes each Finding → state_store as it completes
-                         │
-                         └─ custom API lab ──► core/lab_checks.assess(client, target)   (every collection,
-                                                   deterministic, no LLM)
-                                                      │
-                                                      └─ optional, llm_sample > 0 ──► agents/lab_operator.py
-                                                             run_llm_sample(): same ReAct-agent machinery as
-                                                             operator.py, reused generically across all 8
-                                                             templates via core/template_catalog.py, run on a
-                                                             random sample of collections only
-
-run_defender.py -> orchestrator.run_defender_round(target)
-                   -> Watcher: target-scoped open findings
-                   -> Analyst: supported remediation recipe
-                   -> Responder: reproduce, apply, verify or roll back
-                   -> state/defender_plans.json + findings + event log
+```mermaid
+flowchart LR
+    UI["run_attacker.py<br/>gui/server.py"] -- "VAmPI" --> S["Scout"] --> P["Planner"] --> O["Operator"]
+    UI -- "lab" --> C["lab_checks"] -. "optional" .-> LO["lab_operator"]
+    O --> ST[("state/")]
+    C --> ST
+    LO --> ST
+    ST --> W["Watcher"] --> AN["Analyst"] --> R["Responder"] --> ST
 ```
 
-`core/state_store.py` is the shared, file-backed state (events, findings, attack surface and rounds under `state/`)
-that all of the above read and write. It is also the integration point for what comes next:
+| part | job |
+|---|---|
+| `agents/scout.py` | maps the API, no exploits |
+| `agents/planner.py` | orders the attack modules for what Scout found (a simple heuristic) |
+| `agents/operator.py` | runs each VAmPI module, as an HTTP check or a LangGraph ReAct agent using the MCP `http_request` tool |
+| `core/lab_checks.py` | checks every lab collection, no LLM |
+| `agents/lab_operator.py` | runs the same kind of LLM agent on a random sample of lab collections |
+| Watcher → Analyst → Responder | read open findings → pick a fix → reproduce, apply, verify or roll back |
+| `core/state_store.py` | shared state for all of the above, saved under `state/` |
 
-- **Extending the Defender (M6):** add adapters beyond lab ownership policy. `mark_verified_patch()` records
-  verification evidence and closes findings. Planner receives prior findings but does not use them yet.
-  Re-verification scheduling and alternating rounds remain future work, outside the current scope.
-- **A stronger planning model:** `agents/planner.py`'s `plan()` is deliberately a plain heuristic today. Swap its body
-  for an LLM call over the same attack surface + module catalog + prior findings.
-- **A new attack module:** for VAmPI, add one entry to `agents/operator.py`'s `MODULES` list (`requires` = OpenAPI
-  paths it needs, `kind` = `"deterministic"` or `"llm"`); Planner and Operator pick it up automatically. For the
-  custom lab, add one entry to `agents/lab_operator.py`'s `_SPECS` (`path`, `body`, `needle`) and one row to
-  `core/template_catalog.py`'s `TEMPLATES`. The prompt and grader are already generic across every template, so a new
-  one needs no bespoke prompt-writing or checking logic, just its attack spec.
-- **A new target beyond VAmPI:** Scout already works off any OpenAPI-documented API; only `agents/operator.py`'s
-  `MODULES` are VAmPI-specific.
+<details>
+<summary><b>Extending it</b></summary>
+
+- **New VAmPI attack:** add an entry to `MODULES` in `agents/operator.py` (`requires` = OpenAPI paths it needs, `kind` =
+  `"deterministic"` or `"llm"`). Planner and Operator pick it up automatically.
+- **New lab attack:** add an entry to `_SPECS` in `agents/lab_operator.py` (`path`, `body`, `needle`) and a row to
+  `TEMPLATES` in `core/template_catalog.py`. The prompt and grader already work for any template.
+- **New target:** Scout works with any OpenAPI-documented API. Only `MODULES` is VAmPI-specific.
+- **Smarter planning:** replace `plan()` in `agents/planner.py` with an LLM call. It already receives prior findings but
+  doesn't use them yet.
+- **More defenses:** add adapters beyond the lab's policies. `mark_verified_patch()` records the evidence and closes
+  findings. Scheduled re-verification is future work.
+
+</details>
 
 ## Quick start
 
@@ -155,37 +125,30 @@ that all of the above read and write. It is also the integration point for what 
 
 | tool | why | get it |
 |---|---|---|
-| **Git** | clone this repo + VAmPI | usually preinstalled; else `git-scm.com` |
-| **Docker Desktop** (or Docker Engine + Compose v2 on Linux) | runs the lab, both VAmPI instances and optionally this agent | `docker.com/products/docker-desktop` |
-| **Ollama** | runs the local LLM the attacker uses. Install it **natively**, not in Docker: Docker Desktop on macOS has no GPU passthrough, so a containerized Ollama is much slower | macOS: `brew install ollama`; else `ollama.com/download` |
-| **Python 3.11+** | only to run the agent natively instead of in Docker (Option A below) | `python.org`, or `brew install python` on macOS |
-
-After installing Ollama, pull the model once:
+| **Git** | clone this repo and VAmPI | `git-scm.com` |
+| **Docker Desktop** (or Docker Engine + Compose v2) | runs the lab, VAmPI and optionally the agent | `docker.com/products/docker-desktop` |
+| **Ollama** | runs the local LLM. Install it **natively**: Docker on macOS has no GPU access, so it's much slower there | `brew install ollama` or `ollama.com/download` |
+| **Python 3.11+** | only for Option A below | `python.org` or `brew install python` |
 
 ```bash
-ollama pull qwen2.5
+ollama pull qwen2.5        # once
 ```
 
 <details>
 <summary><b>Memory requirements</b></summary>
 
-`qwen2.5`'s default size is ~4.6 GB resident, and Docker Desktop's VM commonly reserves another ~3.8 GB: together
-that's over 8 GB before macOS, a browser, or anything else is counted. Measured directly on an 8 GB machine, a full
-VAmPI LLM assessment took **~218 s** with the custom API lab stopped (the floor: loading the model and running 5
-sequential multi-turn missions is inherently a few minutes, not seconds, once memory pressure forces swapping to disk)
-and **~315 s** with the lab running and large (~2,000 collections). That is about 45% slower, from the lab's in-memory
-route table and the dashboard's larger state payload competing with Ollama for the same limited RAM.
-Deterministic-only checks (`--skip-llm`, or any custom API assessment with `llm_sample: 0`) stay under 2 seconds
-regardless, since no model is involved.
+`qwen2.5` uses about 4.6 GB and Docker Desktop about 3.8 GB, so 16 GB+ of RAM is best. On an 8 GB machine, a full VAmPI
+LLM assessment took **~218 s** with the lab stopped and **~315 s** with a large lab running (~2,000 collections).
+Checks without an LLM (`--skip-llm` or `llm_sample: 0`) take under 2 seconds.
 
-If assessments feel unexpectedly slow: pause or reset the lab first (the dashboard warns you before an LLM-driven run
-if the lab is large and still growing), consider a smaller or quantized model, close other heavy applications, or
-reboot if the machine has been up for days: long uptimes accumulate swap and memory fragmentation that a reboot
-reclaims. 16 GB+ of RAM avoids this class of slowdown entirely.
+If it feels slow, pause or reset the lab, use a smaller or quantized model, close heavy apps, or reboot. The dashboard
+warns you before an LLM run if the lab is large and still growing.
 
 </details>
 
 ### Clone this repo and VAmPI side by side
+
+Both options expect VAmPI at `../VAmPI`.
 
 ```bash
 mkdir agentic-asm-workspace && cd agentic-asm-workspace
@@ -193,10 +156,7 @@ git clone https://github.com/COE444-Course-Project/Agentic-ASM.git agentic-asm
 git clone https://github.com/erev0s/VAmPI.git
 ```
 
-The two must sit side by side: `docker-compose.yml` and the native instructions both assume `../VAmPI` relative to
-`agentic-asm/`.
-
-### Option A: native (recommended while developing the agent)
+### Option A: native (best for development)
 
 ```bash
 cd agentic-asm
@@ -210,9 +170,9 @@ curl localhost:5001/createdb && curl localhost:5002/createdb   # once, after fir
 .venv/bin/python3 gui/server.py            # → http://localhost:8765
 ```
 
-### Option B: one command, fully containerized
+### Option B: all in Docker
 
-Nobody needs Python or `pip install` for this path, only Docker and a native Ollama with `qwen2.5` pulled.
+Needs only Docker and Ollama with `qwen2.5` pulled.
 
 ```bash
 cd agentic-asm
@@ -226,314 +186,285 @@ docker compose run --rm agent python3 run_attacker.py --target http://vampi-vuln
 docker compose down                         # stop everything
 ```
 
-Then start the growing lab next to it with `docker compose -f compose.lab.yml up -d --build` (see
-[the growing lab](#the-growing-lab)). Either option writes to the same `state/` directory the dashboard reads. A fast
-sanity check either way, no LLM or Ollama needed:
+Quick check for either option, with no LLM needed:
 
 ```bash
 .venv/bin/python3 run_attacker.py --target http://localhost:5002 --skip-llm
 ```
 
-`smoke_agent.py` (unchanged) is the original MCP-wiring sanity check from earlier in the project and isn't part of
-this pipeline.
+`smoke_agent.py` is an early MCP wiring check and isn't part of this pipeline.
 
 ## The growing lab
-
-Start the lab on its own (Docker Desktop must be running):
 
 ```bash
 docker compose -f compose.lab.yml up -d --build
 ```
 
-Open http://localhost:8000/docs or fetch http://localhost:8000/openapi.json. Initially there are two randomly assigned
-collections. Every 60 seconds another scenario appears with its operation routes and protected supporting routes.
-Reload Swagger UI to see new routes. Growth stops at 100 collections by default to bound memory use; set
-`LAB_MAX_COLLECTIONS=0` explicitly for indefinite growth.
+Open http://localhost:8000/docs to see the API (the schema is at `/openapi.json`). It starts with two collections and
+adds one every 60 seconds, up to 100. Reload the page to see new routes.
 
 ```bash
-# Short, bounded demo: one collection every 3 seconds, stopping at 15
+# Short demo: one collection every 3 seconds, stopping at 15
 LAB_GROWTH_SECONDS=3 LAB_MAX_COLLECTIONS=15 docker compose -f compose.lab.yml up -d
 
-# Inspect startup and growth events
+# Watch startup and growth events
 docker compose -f compose.lab.yml logs -f growing-api
 ```
 
 | setting | default | meaning |
 |---|---|---|
 | `LAB_SEED` | `444` | repeatable secure/vulnerable ordering |
-| `LAB_INITIAL_COLLECTIONS` | `2` | minimum initial number of collections |
+| `LAB_INITIAL_COLLECTIONS` | `2` | minimum collections at the start |
 | `LAB_GROWTH_SECONDS` | `60` | seconds between additions; `0` freezes growth |
-| `LAB_MAX_COLLECTIONS` | `100` | maximum collections; `0` means unlimited |
-| `LAB_VULNERABILITY_PROBABILITY` | `0.5` | chance that a new scenario is vulnerable; `0` makes secure negative controls, `1` vulnerable cases |
-| `LAB_TEMPLATES` | `B1,B2,B3,B4,B5,B6,B7,V1` | which scenario types new collections are drawn from |
+| `LAB_MAX_COLLECTIONS` | `100` | maximum collections; `0` means unlimited, which uses more memory the longer it runs |
+| `LAB_VULNERABILITY_PROBABILITY` | `0.5` | chance that a new scenario is vulnerable, from `0` (all secure) to `1` (all vulnerable) |
+| `LAB_TEMPLATES` | `B1,B2,B3,B4,B5,B6,B7,V1` | which scenario types to draw from |
 
 ### How growth works
 
-Think of the API as a building that keeps opening different kinds of rooms. At each tick, the generator randomly
-chooses **one** scenario type and independently chooses whether that scenario is vulnerable. It registers real routes
-and refreshes OpenAPI without restarting. A document-export scenario does not also receive batch, sharing, invoice and
-administrator vulnerabilities.
+Think of the API as a building that keeps opening different kinds of rooms. Each tick adds **one** random scenario type,
+which may or may not be vulnerable, and updates OpenAPI without a restart. The seed makes the choices repeatable, though
+a short run can miss some types.
 
-The seed makes the choices reproducible. With the default 50% vulnerability probability, a short run can contain an
-uneven mix or miss some types entirely. Existing saved scenarios keep their assignments on restart. The attacker
-discovers operation shapes from public OpenAPI and tests actual effects; it never reads private labels. The defender
-enables the matching operation-specific policy, verifies blocked attacks and legitimate use, and rolls back failed
-changes. Future scenarios get independent policies. This grows a catalog of controlled templates, not arbitrary
-generated code.
+The attacker only sees the public OpenAPI schema, never the private labels. Each scenario gets its own policy, so fixing
+one never fixes another.
 
 ### Vulnerability templates
 
-All routes below are under `/api/collection_NNNN`. Every new collection has only one selected type, plus protected
-supporting routes (`/items`, owner reads, cleanup operations as needed). Supporting endpoints do not acquire the other
-weaknesses.
+Routes are under `/api/collection_NNNN`. Each collection has one type, and its supporting routes stay protected.
 
 | ID | operation | deliberate flaw | verified defense |
 |---|---|---|---|
 | B1 | `GET /documents/{id}` | reads another user's document | enforce ownership |
-| B2 | `POST /exports` | exports another user's document from a JSON reference | authorize the referenced document; direct reads remain protected |
+| B2 | `POST /exports` | exports another user's document from a JSON reference | authorize the referenced document |
 | B3 | `GET /projects/{project_id}/files/{file_id}` | file belongs to a different project | check project membership and file/project relationship |
-| B4 | `POST /documents/batch` | only the first ID in a mixed batch is checked | authorize every ID; reject unauthorized batches atomically |
-| B5 | `PATCH /documents/{id}` | changes another user's content | enforce update ownership; direct reads remain protected |
+| B4 | `POST /documents/batch` | only the first ID in a mixed batch is checked | authorize every ID; reject the whole batch if any fails |
+| B5 | `PATCH /documents/{id}` | changes another user's content | enforce update ownership |
 | B6 | `POST /documents/{id}/share` | creates a working link to another user's document | require ownership before sharing |
 | B7 | `GET /organisations/{org_id}/invoices/{id}` | billing role alone allows cross-tenant access | check organisation membership and invoice scope |
 | V1 | `POST /admin/users/{id}/disable` | ordinary user disables an account within that scenario | enforce administrator role |
 
 ```bash
-# All eight types, 50% probability of a vulnerable scenario, bounded for a quick demo
-LAB_GROWTH_SECONDS=3 LAB_MAX_COLLECTIONS=15 LAB_VULNERABILITY_PROBABILITY=0.5 \
-  docker compose -f compose.lab.yml up -d --build
-
-# Optional focused experiment (affects only future scenarios)
+# Focused experiment: only B2 and B4, mostly vulnerable
 LAB_TEMPLATES=B2,B4 LAB_VULNERABILITY_PROBABILITY=0.75 \
   LAB_GROWTH_SECONDS=3 LAB_MAX_COLLECTIONS=15 docker compose -f compose.lab.yml up -d
 ```
 
-Changing these settings only affects future additions, not existing records. Use a new seed and fresh scenario and
-policy storage for a different reproducible experiment.
+New settings only affect future collections. For a separate experiment, use a new seed with fresh scenario and policy
+storage.
 
-**Backward compatibility.** Older collections without a template remain the original `/items/{item_id}` ownership
-scenario and keep their existing fixes. New repairs are stored per template, for example
-`{"collection_NNNN": {"B2": true}}`, so a B1 policy cannot silently fix B2. Findings include target, collection and
-type.
+<details>
+<summary><b>Users and fixtures</b></summary>
 
-### Users and fixtures
+- `alice` (item 1) and `bob` (item 2) own different records, projects and organisations, and both have the billing role.
+  `admin` is the administrator.
+- All three log in at `POST /auth/login` with the password `lab-password` and use the returned `access_token` as a
+  bearer token. These are fixed lab tokens, not real credentials.
+- Listings only show the current user's records. Disabling an account only affects that scenario.
+- Probes undo their changes and verify the cleanup before counting success, so run one assessment at a time.
+- Test data resets when the API restarts. Scenarios and repair policies persist.
 
-Each collection has records owned by `alice` (item 1) and `bob` (item 2); Alice and Bob own different
-records, projects and organisations and both have the billing role. `admin` is the administrator positive control.
-All three log in at `POST /auth/login` with the password `lab-password`; use the returned `access_token` as a bearer
-token. Listings show only the current user's records. Authentication uses fixed lab tokens, not production
-credentials.
+</details>
 
-Disabling an account blocks that user's authenticated access within the scenario, not across unrelated scenarios.
-Probes restore modified contents, revoke generated share links and re-enable accounts, verifying cleanup before
-counting success. Mutation fixtures are in memory and reset on API restart; assignments and repair policies persist.
-Run assessments serially to avoid concurrent fixture mutation.
+<details>
+<summary><b>State, ground truth and restarts</b></summary>
 
-### State, ground truth and restarts
-
-The seed fixes labels and route order, not wall-clock timings. Restarts resume saved collections and restart the
-growth timer; they do not backfill downtime. The private evaluator manifest (`/data/scenario.json` in the container)
-records introduction times and vulnerability labels. It is not served by the API and is not mounted into the
-attacker: keep it out of agent prompts. Run one Uvicorn worker only: multiple workers would disagree about live routes
-and saved state.
+- A restart resumes saved collections and restarts the growth timer, without catching up on missed time.
+- The answer key (`/data/scenario.json` in the container) is never served by the API or mounted into the attacker. Keep
+  it out of agent prompts.
+- Run one Uvicorn worker only, or workers will disagree about routes and state.
+- Invalid saved state stops startup instead of silently resetting the experiment.
+- Older collections without a template keep the original `/items/{item_id}` scenario and their fixes. New fixes are
+  stored per template, for example `{"collection_NNNN": {"B2": true}}`.
 
 ```bash
 # Evaluator-only inspection
 docker compose -f compose.lab.yml exec growing-api cat /data/scenario.json
 
-# Stop while retaining the scenario
+# Stop while keeping the scenario
 docker compose -f compose.lab.yml down
 
-# Start over: this deletes the lab scenario volume (not benchmark or agent state)
+# Start over: deletes the lab scenario volume (not benchmark or agent state)
 docker compose -f compose.lab.yml down -v
 ```
 
-For native development:
+To run the lab without Docker:
 
 ```bash
 .venv/bin/python -m pip install -r lab/requirements.txt
 .venv/bin/python -m uvicorn lab.app:create_app --factory --port 8000 --workers 1
 ```
 
-Native state lives in `lab-state/scenario.json`. Changing the seed requires a new state file (`LAB_STATE_FILE`) or a
-fresh Docker volume. Invalid saved state fails startup rather than silently resetting the experiment.
+Its state is saved in `lab-state/scenario.json`. A new seed needs a new state file (`LAB_STATE_FILE`) or a fresh Docker
+volume.
+
+</details>
 
 ## The attacker
 
 ### Deterministic assessment of the lab
 
-The default lab attacker is a deterministic two-user ownership assessment. It uses OpenAPI to enumerate collection
-routes and select the matching operation adapter, checks both users, and uses an administrator positive control for
-V1. Mutating probes verify effects and clean up their changes. It saves one finding per collection and does not read
-the private manifest. It checks every collection, every round, in milliseconds, with no LLM involved: the fast,
-exhaustive baseline. This is a known-fixture test adapter, not an autonomous general-purpose attacker.
+The default attacker reads OpenAPI, picks the matching check for each collection and tests it as both users, with an
+admin check for V1. It covers every collection, every round, in milliseconds and without an LLM. It saves one finding
+per collection.
 
 ```bash
 .venv/bin/python run_lab_assessment.py --target http://localhost:8000
 ```
 
-The dashboard's **Assess once** tab runs the same assessment. Choose **Auto-detect API**, **VAmPI attacker** or
-**Custom API assessment**; a mismatched explicit type produces an error before assessment.
+The dashboard's **Assess once** tab does the same. Choose **Auto-detect API**, **VAmPI attacker** or **Custom API
+assessment**; picking the wrong type gives an error before anything runs.
 
 ### LLM-sampled checks on the lab
 
-On top of the deterministic pass, an **optional, sampled** LLM-driven cross-check is available: the first piece of the
-roadmap's "general attacker" step, scoped down to something that actually finishes against an unbounded,
-still-growing lab.
+You can also have an LLM re-test a random sample of collections. It gets the same users and operation, but decides and
+sends the requests itself through the MCP tool. Its verdict still comes from the HTTP response, not from what it says.
 
-Set the dashboard's **LLM-sampled checks** field above `0` (and pick an **Ollama model**) before clicking **Run
-assessment** (Assess once tab) against the custom API. After the deterministic pass, that many randomly chosen
-collections also get an independent mission: the same two lab users and the same documented operation
-(`core/template_catalog.py`'s public B1–V1 contracts), but the request is decided and sent by the model through the
-MCP `http_request` tool (the same ReAct-agent machinery `agents/operator.py` uses for VAmPI), not by a direct Python
-call. Its verdict is graded from the actual HTTP response in the tool-call transcript, never the model's own prose
-claim, the same discipline as every other module in this project.
-
-Results appear in **Findings** as `LLM-driven check: <template> (<collection>)`, tagged `kind: llm`, saved under a
-distinct id (`lab-llm`) so they never overwrite the deterministic finding for the same collection: the two sit side by
-side for comparison. A sample of 5–20 is usually enough to confirm that the deterministic baseline and the model
-agree. Running it against every collection in a lab with hundreds or thousands of them would take hours to re-prove
-the same 8 vulnerability shapes, which is why it is sampled and why the dashboard caps the sample at 50. See
-`agents/lab_operator.py` for the per-template attack specs, and the dashboard's **Guide** drawer ("LLM-sampled
-checks") for the same explanation in place.
+In **Assess once**, set **LLM-sampled checks** above `0` and pick an **Ollama model**, or use the API:
 
 ```bash
 curl -X POST http://localhost:8765/api/run -H 'Content-Type: application/json' \
   -d '{"target": "http://localhost:8000", "mode": "custom", "model": "qwen2.5", "llm_sample": 10}'
 ```
 
+A sample of 5–20 is usually enough to confirm both methods agree. The dashboard caps it at 50, because testing every
+collection in a huge lab would take hours to re-prove the same 8 flaws. Results show as
+`LLM-driven check: <template> (<collection>)` next to the deterministic ones and never overwrite them (`kind: llm`,
+saved under `lab-llm`).
+
 ### VAmPI benchmark
 
-Eight modules across the OWASP API Security Top 10: 3 deterministic ("insecure by design", vulnerable regardless of
-VAmPI's `vulnerable` flag) and 5 LLM-driven exploit chains (mass assignment, login user/password enumeration, SQL
-injection and two BOLA attacks) that correctly flip between VAmPI's "vulnerable" (port 5002) and "secure" (port 5001)
-instances when execution succeeds. See `agents/operator.py`'s `MODULES` for the full list. Results are recorded in
-`state/`, not generated Markdown reports.
+Eight modules based on the OWASP API Security Top 10:
 
-Treat this as a fixed regression suite: compare each instance from a clean seeded database, record model and version
-and verdicts, and keep inconclusive results distinct from defended ones. VAmPI's secure setting does not fix every
-tested weakness. The [15 November 2026 regression](runs/2026-11-15_vampi-regression.md) matches this baseline.
+- **3 deterministic**, which find flaws present in both VAmPI instances.
+- **5 LLM-driven** (mass assignment, user/password enumeration, SQL injection and two BOLA attacks), which flip between
+  the vulnerable (port 5002) and secure (port 5001) instances when they run successfully.
 
-Both CLI and dashboard VAmPI runs reset the target's demo database via `/createdb` before **every round**, then verify
-both seeded logins and a victim book before starting attacks. This restores passwords changed by prior attacks. Only
-use this mode against disposable VAmPI fixtures: reset removes demo data. CLI `--no-reset` skips restoration but still
-validates prerequisites. If Docker is stopped, reset fails, or fixtures are missing, the run stops with a preflight
-error instead of generating misleading security results. Custom API assessments do not reset their database or
-applied defender policies.
+Every round resets VAmPI's demo database through `/createdb` and checks its logins and test data first. **Only use it on
+disposable VAmPI instances, since the reset deletes their data.** `--no-reset` skips the reset but keeps the checks. If
+something is missing, the run stops with an error instead of giving misleading results.
 
-VAmPI uses sequential Ollama/MCP attack modules and can take several minutes; custom API assessments use fast
-deterministic HTTP probes. HTTP server errors, rate limits, malformed tool results and internal or database failures
-are inconclusive, never proof of defense. Inconclusive LLM checks may still occur if the model fails to execute the
-requested attack: inspect their evidence. Historical results are retained: rounds produced before this fix are not
-reclassified and must not be used as security evidence. The dashboard's **Reset state** button clears saved results,
-not the target database.
+<details>
+<summary><b>Reading VAmPI results</b></summary>
+
+- Runs can take several minutes because the LLM modules run one after another.
+- Server errors, rate limits, malformed tool results and database failures count as inconclusive, never as defended. An
+  LLM check is also inconclusive if the model never sends the attack, so look at its evidence.
+- VAmPI's secure mode doesn't fix every weakness tested.
+- Treat this as a fixed regression suite: start from a clean database and record the model, version and verdicts. The
+  [November run](runs/2026-11-15_vampi-regression.md) matches this baseline.
+- Rounds from before the database reset was added aren't reclassified, so don't use them as security evidence.
+- Results are saved in `state/`, not as Markdown reports. The dashboard's **Reset state** clears them, not the target's
+  database.
+- Lab assessments don't reset the lab's database or policies.
+
+</details>
 
 ## The defender
 
-The supported lab actions are real per-collection, per-operation authorization policies. The API reads
-`lab-policy/policy.json` on each item request, so changes take effect without a restart. Docker mounts the directory
-read-only into the API; the native defender writes the host file atomically. This is separate from the evaluator
-manifest: patching does not change the original vulnerability labels.
-
-Rebuild the lab to include policy support, then run these **separate commands**:
+Fixes are real authorization policies for each collection and operation. The API reads `lab-policy/policy.json` on every
+item request, so a fix works without a restart. The original vulnerability labels never change.
 
 ```bash
 mkdir -p lab-policy
 docker compose -f compose.lab.yml up -d --build
 
-# One discovery/assessment pass using Alice and Bob; no Ollama needed
+# Assess as Alice and Bob; no Ollama needed
 .venv/bin/python run_lab_assessment.py --target http://localhost:8000
 
-# Preview remediation proposals from those saved findings
+# Preview the proposed fixes
 .venv/bin/python run_defender.py --target http://localhost:8000
 
-# Explicitly apply the supported policies and verify them
+# Apply and verify them
 .venv/bin/python run_defender.py --target http://localhost:8000 \
   --apply --policy-file lab-policy/policy.json
 ```
 
 <img src="docs/readme/exploit_replay.svg" alt="Animation: Bob reads Alice's document and gets 200, the defender enforces ownership, Bob's replayed request gets 403, and Alice still gets 200" width="100%">
 
-**How a fix is accepted.** The defender reproduces the issue before applying the matching policy. It checks that
-unauthorized operations are blocked, legitimate operations still work, anonymous invocation is rejected, and mutable
-fixtures are restored. Only then is the finding marked patched and its current verdict updated. Verification failure
-restores the previous policy and leaves the finding open. Unsupported modules are not applied; the draft VAmPI recipes
-remain available in preview mode. A positive reassessment reopens a previously patched finding. Newly grown
-collections get their own policy entries only when explicitly assessed and remediated, by these commands or by the
-closed loop.
+**How a fix is accepted.** The defender first reproduces the issue, then applies the policy. It only counts as fixed if:
 
-**Policy files.** Use the exact same target URL for assessment and defender, and run one assessment or state writer
-at a time. `ASM_STATE_DIR` can select a separate output directory; set it consistently for both commands. The native
-defender uses the host-mounted policy file, not the Docker container's `/policy` path. Policy files belong to one lab
-instance: do not share them across experiments or reuse them when resetting a scenario. For a fresh experiment, use
-both a fresh scenario volume and a fresh policy directory (or move the old policy file aside); `down -v` alone does
-not remove the host policy file.
+- the unauthorized request is now blocked
+- legitimate requests still work
+- anonymous requests are rejected
+- test data is restored
 
-**Robustness.** Policy writes use an advisory lock and atomic replacement. Docker Desktop can briefly hide a
-bind-mounted file during replacement: policy reads retry transient failures, and the defender allows a bounded
-propagation window before rollback. Once a running API has observed a policy, its disappearance fails closed with 503
-rather than reverting to vulnerable defaults. These retries do not schedule additional assessment rounds or introduce
-an agent loop. A malformed policy returns 503 on item reads instead of silently disabling authorization. If the wrong
-policy file is supplied, verification fails; a policy write alone is never counted as remediation. Plans and evidence
-are saved in `state/defender_plans.json` and exposed in `/api/state`; the dashboard displays findings and defender
-logs.
+If any check fails, the old policy comes back and the finding stays open. A fixed finding reopens if the flaw returns.
+VAmPI fixes are preview-only.
+
+<details>
+<summary><b>Policy files and robustness</b></summary>
+
+- Use the same target URL for the assessment and the defender, and run one at a time.
+- `ASM_STATE_DIR` changes the output folder. Set it for both commands.
+- The native defender uses the policy file on your machine, not the container's `/policy` path. Docker mounts it
+  read-only into the API.
+- Each lab needs its own policy file. For a fresh experiment, reset both the scenario volume and the policy folder, since
+  `down -v` leaves the policy file.
+- Writes are locked and atomic. Docker Desktop can briefly hide a file while it's replaced, so reads retry and the
+  defender waits a short time before rolling back.
+- If a policy file disappears or is malformed, the API returns 503 instead of going back to being vulnerable.
+- With the wrong policy file, verification fails. Writing a policy alone never counts as a fix.
+- Plans and evidence are saved in `state/defender_plans.json` and shown in `/api/state` and the dashboard.
+
+</details>
 
 ## The closed loop
 
-`run_loop.py`, or **Start loop** in the dashboard, repeats grow → discover → attack → defend → verify for as many
-rounds as you ask:
+`run_loop.py`, or **Start loop** in the dashboard, repeats grow → discover → attack → defend → verify:
 
 ```bash
-docker compose -f compose.lab.yml up -d --build        # the growing lab
 .venv/bin/python run_loop.py --rounds 5 --grow 5 --drift 1 --seed 444
 ```
 
-- **Grow** adds `--grow` new scenarios at each round boundary. Lab timer growth is paused for the run and restored
-  afterwards, so every change is reproducible. With `--drift N`, from round 2 on N verified patches are reverted to
-  simulate a configuration regression.
-- **Attack** adds `--llm-sample` LLM missions via Ollama, if requested.
-- **Per round** the loop records new collections, **new exposure** (vulnerable on first appearance), **regressions**
-  (secure last round, vulnerable now), found / verified-fixed / still-open counts, legitimate-operation checks and phase
-  durations.
-- **Output** goes to `runs/<timestamp>_loop/` (`SUMMARY.md`, `metrics.json`, raw per-round assessment and defender
-  evidence) and live into `state/loop.json`, which the dashboard animates.
-- **Bounds:** 1–20 rounds, 0–50 scenarios per round, 0–20 drift. The dashboard's **Stop** ends the loop
-  cooperatively between collections.
-- If `--policy-file` does not exist the loop starts it empty. Never *delete* the policy file under a running lab: a
-  lab that has seen a policy fails closed (503) when it disappears; empty it instead.
+| option | meaning | limit |
+|---|---|---|
+| `--rounds` | how many rounds to run | 1–20 |
+| `--grow` | new scenarios per round | 0–50 |
+| `--drift` | verified patches to revert each round, from round 2 | 0–20 |
+| `--llm-sample` | LLM missions per round, off by default | 0–50 |
 
-The dashboard (`gui/server.py`) exposes the same loop at `POST /api/loop` (`rounds`, `grow_per_round`, `drift`,
-`llm_sample`, `phase_delay`, `seed`) and a single verified defender pass at `POST /api/defend`; both refuse non-lab
-targets. In Docker the agent container mounts `lab-policy/` read-write for this.
+- The lab's growth timer pauses during the run, so every change is repeatable.
+- Each round records **new exposure** (vulnerable when it first appears), **regressions** (secure last round, vulnerable
+  now), found, fixed and open counts, legitimate checks and timings.
+- Results go to `runs/<timestamp>_loop/` with raw evidence, and live to `state/loop.json` for the dashboard.
+- **Stop** in the dashboard ends the loop between collections.
+- A missing `--policy-file` starts empty. Never *delete* the file while the lab is running, or it returns 503. Empty it
+  instead.
+
+The dashboard also offers `POST /api/loop` (`rounds`, `grow_per_round`, `drift`, `llm_sample`, `phase_delay`, `seed`) and
+`POST /api/defend` for a single defender pass. Both only accept the lab as a target. In Docker, the agent container
+mounts `lab-policy/` read-write for this.
 
 ## The dashboard
 
-`.venv/bin/python gui/server.py` (or the `agent` Compose service) serves http://localhost:8765. It is a live
-annunciator panel built for a classroom projector: the audience should always see which round and phase is running,
-what was found, what was fixed, and that legitimate use still works.
+```bash
+.venv/bin/python gui/server.py             # → http://localhost:8765
+```
 
-- **Top bar:** pick the target from the chip.
-- **Run console tabs:** **Closed loop** (rounds, new scenarios per round, drift, phase pacing), **Assess once** or
-  **Defend once**.
-- **Loop ring:** lights Grow → Discover → Attack → Defend → Verify as the server reports each phase. Pacing holds each
-  phase on screen so an audience can follow; it is excluded from measured durations.
-- **Collection lamps:** Waiting, Probing, Breached (red, hatched, "!"), Fixed by defender (green, shield), Secure
-  (green outline) or Unclear (amber, dashed, "?"), with "new" and "reverted" notches. Click any lamp for its
-  before/after HTTP evidence.
-- **Round scoreboard:** stamps Found / Fixed / New exposure / Regressions and the totals.
-- **Lab controls** holds the growth settings and **Guide** explains every term.
+It's designed for a classroom projector, so anyone can see which phase is running, what was found, what was fixed and
+that legitimate use still works.
+
+- **Top bar:** pick the target.
+- **Run console:** **Closed loop**, **Assess once** or **Defend once**.
+- **Loop ring:** lights up each phase as it runs. Pacing holds phases on screen and isn't counted in the timings.
+- **Collection lamps:** Waiting, Probing, Breached (red), Fixed by defender (green, shield), Secure (green outline) or
+  Unclear (amber), with "new" and "reverted" notches. Click one for its before/after HTTP evidence.
+- **Round scoreboard:** Found, Fixed, New exposure, Regressions and totals.
+- **Lab controls** has the growth settings, and **Guide** explains every term.
 
 Design records: [`PRODUCT.md`](PRODUCT.md), [`JOURNEY.md`](JOURNEY.md), [`DESIGN.md`](DESIGN.md).
 
-### Watch growth from the dashboard
+<details>
+<summary><b>Watch growth without attacking</b></summary>
 
-With the dashboard already running, use a native discovery-only watcher:
+With the dashboard running, start a discovery-only watcher:
 
 ```bash
 .venv/bin/python run_scout.py --target http://localhost:8000 --interval 5
 ```
 
-Or rebuild the agent image and run the watcher inside Docker:
+Or in Docker:
 
 ```bash
 docker compose build agent
@@ -541,17 +472,17 @@ docker compose run --rm --no-deps agent python3 run_scout.py \
   --target http://growing-api:8000 --interval 5
 ```
 
-The two Compose files share the default project network when invoked from this repository with the same project name
-(do not use different `-p` names). Open http://localhost:8765 to see the Attack Surface table and scout events update.
-This only refreshes discovery; it creates no attack round or findings. Stop the watcher before running benchmark
-attacks, because the dashboard has one current surface snapshot.
+The Attack Surface table and scout events update live, with no attacks or findings. Stop the watcher (Ctrl+C) before
+running an assessment, because the dashboard keeps one surface snapshot. Both Compose files must use the same project
+name, so don't pass different `-p` values.
+
+</details>
 
 ## Running a live experiment
 
-These steps run the **live Docker lab** with real HTTP requests. The lab attacker is the deterministic two-user
-ownership assessment and does not invoke Ollama; the separate VAmPI pipeline still provides the LLM-driven benchmark.
+This runs one full sequence on the live lab, without Ollama: watch it grow, assess, defend and reassess.
 
-1. Open Docker Desktop, then prepare the project:
+1. Start Docker Desktop and prepare the project:
 
    ```bash
    cd agentic-asm
@@ -560,102 +491,82 @@ ownership assessment and does not invoke Ollama; the separate VAmPI pipeline sti
    mkdir -p lab-policy
    ```
 
-2. Start or resume growth and the dashboard:
+2. Start the lab and dashboard:
 
    ```bash
    LAB_GROWTH_SECONDS=3 LAB_MAX_COLLECTIONS=15 docker compose -f compose.lab.yml up -d --build
    docker compose up -d --build --no-deps agent
    ```
 
-   Open http://localhost:8000/docs for API documentation and http://localhost:8765 for findings and logs. Existing
-   collections and patches are retained. These values are tuned for a short, bounded demo: the lab adds one collection
-   (a randomly selected scenario type) every 3 seconds and stops automatically at 15, enough to see a good mix of
-   templates within about a minute without growing (and consuming memory) forever in the background.
-   `LAB_MAX_COLLECTIONS=0` removes the cap for a genuinely unbounded, long-running experiment, but expect
-   proportionally more memory and CPU use the longer it runs (see the memory requirements under
-   [Quick start](#quick-start)). Use the dashboard's **Lab controls** drawer (or its **Reset to 0** button) to change the
-   pace or start over live, without a restart. Refresh Swagger to see new routes. Do not remove "orphan" containers:
-   the two Compose files intentionally manage different services under the same project.
+   This adds a collection every 3 seconds and stops at 15. Existing collections and patches are kept. Don't remove
+   "orphan" containers: the two Compose files share one project on purpose.
 
-3. Record one complete live experiment:
+3. Record the experiment:
 
    ```bash
    .venv/bin/python run_live.py --target http://localhost:8000 \
      --observe-seconds 25 --apply --policy-file lab-policy/policy.json
    ```
 
-   This observes growth for 25 seconds, performs one assessment, runs one defender pass, and independently reassesses.
-   It saves a timestamped folder under `runs/` (Asia/Dubai time), including `SUMMARY.md`, `metrics.json` and raw
-   assessment and defender evidence, and writes the usual dashboard state. It exits after this single sequence; use
-   `run_loop.py` for repeated rounds. Run only one assessment or defender writer at a time and stop any scout watcher
-   before starting this command. Growth continues during and after the experiment.
+   Results are saved in a timestamped folder under `runs/` (Dubai time) with `SUMMARY.md`, `metrics.json` and raw
+   evidence. Stop any scout watcher first. The lab can keep growing during and after the run.
 
-4. Alternatively, run the stages one by one:
+<details>
+<summary><b>Run the stages one by one</b></summary>
 
-   ```bash
-   .venv/bin/python run_lab_assessment.py --target http://localhost:8000
-   .venv/bin/python run_defender.py --target http://localhost:8000
-   .venv/bin/python run_defender.py --target http://localhost:8000 \
-     --apply --policy-file lab-policy/policy.json
-   .venv/bin/python run_lab_assessment.py --target http://localhost:8000
-   ```
+```bash
+.venv/bin/python run_lab_assessment.py --target http://localhost:8000
+.venv/bin/python run_defender.py --target http://localhost:8000
+.venv/bin/python run_defender.py --target http://localhost:8000 \
+  --apply --policy-file lab-policy/policy.json
+.venv/bin/python run_lab_assessment.py --target http://localhost:8000
+```
 
-   The second command previews proposals; the third applies supported policies and verifies them. These commands save
-   shared state, but only `run_live.py` creates the consolidated run folder and Markdown summary. In the dashboard,
-   **Run assessment** (Assess once tab) supports both VAmPI and the custom API, and custom API rounds refresh discovery
-   and run deterministic checks on every collection, with no Ollama involved, by default (see
-   [LLM-sampled checks](#llm-sampled-checks-on-the-lab) for the optional cross-check). Defender application is the
-   dashboard's **Defend once** tab or the CLI. Current findings update after defense; previous round totals remain
-   historical snapshots.
+The second command previews the fixes and the third applies them. These update the dashboard, but only `run_live.py`
+creates this kind of run folder and summary. Past round totals stay as they were.
 
-5. To observe discovery alone, run the following and stop it with Ctrl+C before launching another assessment:
+</details>
 
-   ```bash
-   .venv/bin/python run_scout.py --target http://localhost:8000 --interval 5
-   ```
+<details>
+<summary><b>Pause or reset the lab</b></summary>
 
-6. Pause growth without deleting data when a fixed before/after comparison is needed:
+Pause growth without deleting anything (repeat step 2 to resume):
 
-   ```bash
-   LAB_GROWTH_SECONDS=0 LAB_MAX_COLLECTIONS=0 docker compose -f compose.lab.yml up -d
-   ```
+```bash
+LAB_GROWTH_SECONDS=0 LAB_MAX_COLLECTIONS=0 docker compose -f compose.lab.yml up -d
+```
 
-   Repeat step 2's growth command to resume. `docker compose -f compose.lab.yml down` stops the lab while retaining
-   its scenario volume and host policy file.
+To start over without a restart, use **Reset to 0** in the dashboard's **Lab controls**. It clears every collection,
+reseeds to `LAB_INITIAL_COLLECTIONS` and keeps your growth settings. It also empties the policy file
+(`"clear_policy": true`), because collections are renumbered and an old fix could otherwise apply to a new one.
 
-7. Reset the lab's collections from the dashboard instead of deleting the scenario volume. The dashboard's **Reset to
-   0** button (in the **Lab controls** drawer) calls the lab's `POST /admin/reset`: it clears every collection and its
-   routes, then reseeds to `LAB_INITIAL_COLLECTIONS`, live, with no Docker command or restart. Growth settings
-   (interval, cap, templates, odds) are kept as currently configured. Because collections are renumbered from 1, a
-   stale policy entry for an old `collection_0001` would silently re-apply to the *new* `collection_0001`, so the
-   dashboard button also empties `lab-policy/policy.json` (`"clear_policy": true`). The plain API call below leaves
-   the policy alone; empty the file yourself (never delete it under a running lab) if you also want a clean
-   remediation slate:
+The API call below leaves the policy file alone, so empty it yourself if you want a clean slate:
 
-   ```bash
-   curl -X POST http://localhost:8765/api/lab-reset \
-     -H 'Content-Type: application/json' -d '{"target": "http://localhost:8000"}'
-   ```
+```bash
+curl -X POST http://localhost:8765/api/lab-reset \
+  -H 'Content-Type: application/json' -d '{"target": "http://localhost:8000"}'
+```
+
+</details>
 
 ## Metrics
 
 | metric | definition |
 |---|---|
-| Surface size | Collections and endpoint/method pairs in two OpenAPI snapshots; the latter includes login and health routes. |
-| Observed growth rate | Difference in endpoint/method pairs divided by measured observation seconds, multiplied by 60. A short observation window can differ from the configured long-term rate. |
-| Assessment outcomes | Number of vulnerable, defended and inconclusive collections, before and after defense. A collection has supporting routes and one selected operation-family finding. `defended` is every currently secure collection; its `patched` subset is only those secure because of a verified defender patch still in effect, not merely because `vulnerability_probability` never made them vulnerable in the first place. The dashboard's assessment chips and `run_live.py`'s metrics both break this out. |
-| Remediation rate | Initially vulnerable findings with a verified defender patch **and** a secure independent reassessment, divided by all initially vulnerable findings. No eligible findings produces N/A, not 100%. |
-| Defender outcomes | Counts of applied policies, verified fixes, failures and successful rollbacks. |
-| Remaining / unresolved | Initially vulnerable findings still vulnerable, or missing/inconclusive, respectively. Unresolved findings never count as repaired. |
-| Legitimate-operation preservation | Two positive operation checks per reassessed collection: owner operations for B1–B7, administrator actions for V1. Missing evidence counts as a failed check. Legacy JSON keys keep the `owner_` prefix. |
-| Per-template results | Tested scenarios, initially vulnerable cases, verified repairs and remediation rate grouped by B1–B7/V1 or legacy. |
-| New exposure during agents | Collections and vulnerabilities first present in reassessment; these are separate from the original remediation denominator. |
-| Regressions | Initially defended findings that become vulnerable on reassessment. |
-| Phase durations | Observation, assessment, defense including verification, and independent reassessment elapsed seconds. These are not per-finding MTTR. |
+| Surface size | Collections and endpoint/method pairs in two OpenAPI snapshots; the pairs include login and health routes |
+| Observed growth rate | New endpoint/method pairs per minute during the observation window |
+| Assessment outcomes | Vulnerable, defended and inconclusive collections, before and after. `patched` is the part of `defended` that is secure because of a verified fix |
+| Remediation rate | Initially vulnerable findings with a verified fix **and** a secure reassessment, out of all initially vulnerable ones. N/A if there were none |
+| Defender outcomes | Policies applied, fixes verified, failures and rollbacks |
+| Remaining / unresolved | Still vulnerable / missing or inconclusive. Unresolved never counts as fixed |
+| Legitimate-operation preservation | Two checks per collection: owner actions for B1–B7, admin actions for V1. Missing evidence counts as a failure. Older JSON keys keep the `owner_` prefix |
+| Per-template results | Tested, vulnerable, repaired and remediation rate for each type |
+| New exposure during agents | Collections and flaws that first appear in the reassessment, kept out of the remediation rate |
+| Regressions | Findings that were defended and became vulnerable |
+| Phase durations | Seconds for each phase, not the repair time of each finding |
 
-Live runs do not read evaluator ground truth, so they do not claim precision, recall or exact introduction-to-detection
-latency. The isolated `run_harness.py` compares observed verdicts with known labels and reports classification
-counts. Neither mode establishes general LLM effectiveness or coverage of every API flaw.
+Live runs never read the answer key, so they don't claim precision, recall or exact detection time. The harness below
+does compare against known labels.
 
 ## Evaluation harness
 
@@ -665,58 +576,47 @@ counts. Neither mode establishes general LLM effectiveness or coverage of every 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The harness creates a disposable lab and isolated agent state. It does not alter running Docker services, existing
-scenarios or dashboard history. It uses actual FastAPI routing and lifespan timers through ASGI TestClient, rather than
-network sockets, and performs **one assessment followed by one defender pass**; the closed loop is covered by
-`tests/test_loop.py`. JSON output records checks, evidence, classification counts, discovery delays, defender duration
-and remediation rate. Failures exit nonzero.
+The harness builds a throwaway lab, grows it from 2 to 32 collections, then runs one assessment and one defender pass. It
+compares the results with the private labels and exits with an error on failure. It never touches your running
+containers, scenarios or dashboard history.
 
-Default experiment: start with two collections, grow to 32 at 50 ms intervals, then assess all 32. Random sampling does
-not guarantee every type; the separate template test suite explicitly covers all eight in vulnerable and secure modes.
-The evaluator alone compares results with private labels. It checks secure negative controls, both ownership
-directions, new routes after OpenAPI caching, retained routes, labels absent from the public schema, unchanged ground
-truth after repair, and policy and route persistence after app reconstruction. Tests additionally cover rollback,
-incorrect policy paths, malformed policy, regressions and newly introduced unpatched collections.
+<details>
+<summary><b>What it checks</b></summary>
+
+- **Harness:** secure controls, both ownership directions, new and retained routes, labels hidden from the public schema,
+  ground truth unchanged by repairs, and saved routes and policies after a restart.
+- **Output:** checks, evidence, classification counts, discovery delays, defender time and remediation rate, as JSON.
+- **Tests:** all eight types in vulnerable and secure modes, rollback, wrong or malformed policies, regressions and new
+  unpatched collections. `tests/test_loop.py` covers the closed loop.
+- It uses real FastAPI routing and timers through ASGI TestClient, not network sockets.
 
 ```bash
-# Larger controlled run; the timeout must exceed the requested growth duration
+# Larger run; the timeout must be longer than the growth time
 .venv/bin/python run_harness.py --collections 20 --growth-seconds 0.1 \
   --timeout 15 --seed 445 --output reports/lab-validation-20.json
 ```
 
-Interpretation: this validates that **controlled surface growth and real policy remediation work for the supported
-authorization templates**. It does not demonstrate arbitrary vulnerability discovery, unlimited-scale stability, LLM
-reasoning quality or source-code repair. Fixed tokens and predictable record IDs are lab fixtures. The next research
-step is additional resource schemas and vulnerability classes, followed by comparison with VAmPI using equivalent
-clean-baseline measurements.
+</details>
+
+This shows that **controlled growth and policy fixes work for the supported authorization flaws**. It doesn't prove
+arbitrary vulnerability discovery, unlimited scale, LLM reasoning quality or source-code repair.
 
 ## Roadmap and limitations
 
-1. **Growing lab (implemented):** introduce resource collections over time, publish them in OpenAPI, preserve progress
-   across restarts, and keep evaluator-only ground truth outside the public API. Mix secure and vulnerable ownership
-   checks.
-2. **General attacker (sampled LLM cross-check implemented, exhaustive version future):** extract schemas and auth
-   requirements, detect surface changes, and replace exact VAmPI path matching with reusable checks.
-   `agents/lab_operator.py` is a first step, a schema-driven prompt/grader pair reused across all 8 lab templates
-   instead of one bespoke module each, but it runs on a random sample, not every collection, and still needs a
-   human-picked sample size rather than deciding its own scope. Two-user object authorization only; no broader
-   reusable-check catalog yet.
-3. **Defender (lab adapter implemented):** Watcher reads target-scoped findings, Analyst selects a supported recipe,
-   and Responder applies an ownership policy. Closure requires fresh exploit replay and legitimate-user checks. VAmPI
-   recipes remain proposals; source-code patch generation and broader adapters are future work.
-4. **Closed loop (implemented):** alternate assessment, remediation and verification with scenario changes and
-   simulated drift at reproducible round boundaries (`run_loop.py`). Add permission changes, removals and regressions
-   as well as new endpoints.
-5. **Evaluation (initial harness implemented):** validate timed growth, classify ownership failures against private
-   ground truth, and evaluate one defender pass. Broader detection metrics, varied business logic and scale testing
-   remain future work. Keep VAmPI as the unchanged benchmark; add crAPI later for transfer testing.
+| area | done | next |
+|---|---|---|
+| **Growing lab** | timed growth, restarts, hidden ground truth, secure and vulnerable mix | more resource schemas and vulnerability classes |
+| **General attacker** | LLM cross-check on a random sample, with one prompt and grader for all 8 templates | exhaustive version, change detection, reusable checks, choosing its own scope |
+| **Defender** | policy fixes with exploit replay and legitimate-user checks | source patches, VAmPI fixes, broader adapters |
+| **Closed loop** | repeated rounds with growth and drift | permission changes and removals |
+| **Evaluation** | harness with timed growth and known labels | broader detection metrics, varied business logic, scale testing, VAmPI comparison, crAPI |
 
-**Current limitations.** The lab's default assessment is a deterministic fixture-based adapter; the optional
-LLM-sampled cross-check only exercises a random sample per round against the same 8 known templates, not open-ended
-discovery of unknown vulnerability shapes. Neither is a general LLM attacker. Remediation enforces a predefined policy
-rather than generating a source patch. The harness validates eight supported types, not arbitrary APIs. Timed growth
-selects from the catalog; it does not generate arbitrary business logic. The executable VAmPI attack pipeline still
-implements M4; the lab, defender, closed loop and evaluation harness run against the growing custom API.
+**Current limitations**
+
+- The attacker tests 8 known flaws with two users. It doesn't discover unknown ones, and neither does the LLM sample.
+- Fixes enforce predefined policies and don't change source code.
+- Growth picks from a fixed catalog and doesn't invent new business logic.
+- The VAmPI pipeline only attacks. The defender, loop and harness run on the lab.
 
 ## Project layout
 
@@ -734,11 +634,9 @@ run_*.py         entry points: attacker, lab assessment, defender, live, loop, s
 
 ## Contributing
 
-- `state/` and `reports/` are git-ignored (per-run output, not source): nobody needs to `git add` them, and they
-  never cause merge conflicts.
-- Run one assessment or state writer at a time: file locks are process-local.
-- Recommended for a team: a branch rule on `main` requiring a pull request before merging (**Settings → Branches → Add
-  rule**), so everyone reviews each other's agent and module changes.
+- `state/` and `reports/` are git-ignored, so they never need committing or cause merge conflicts.
+- Run one assessment or state writer at a time, because file locks only work within one process.
+- For a team, require a pull request before merging to `main` (**Settings → Branches → Add rule**).
 
 ## Team
 
