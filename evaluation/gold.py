@@ -18,7 +18,7 @@ import random
 from evolve.resources import build_resources
 from evolve.spec_index import SpecError, SpecIndex, index_spec, load_spec
 from evolve.version_diff import added_operations
-from ml.corpus import assign_splits, comparable, excluded_names, find_specs, versions_by_api
+from ml.corpus import assign_splits, comparable, excluded_names, find_specs, is_excluded, versions_by_api
 
 MAX_ADDED = 40  # every new operation is labelled, so a pair must stay small enough to finish
 PER_PROVIDER = 5  # Google holds most non-Azure histories; do not let it dominate
@@ -54,7 +54,7 @@ def candidate_pairs(root: Path, seed: int):
                 old, new = index_spec(load_spec(old_ref.path)), index_spec(load_spec(new_ref.path))
             except SpecError:
                 continue
-            if any(name in new.title.lower() for name in names):
+            if is_excluded(new.title, names):
                 continue
             added = added_operations(old, new)
             if 1 <= len(added) <= MAX_ADDED and build_resources(old):

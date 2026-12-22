@@ -15,7 +15,7 @@ from evolve.matching.features import (FEATURES, CachedEncoder, field_text, opera
                                       resource_text)
 from evolve.resources import build_resources
 from evolve.spec_index import SpecError, index_spec, load_spec
-from ml.corpus import assign_splits, excluded_names, find_specs, versions_by_api
+from ml.corpus import assign_splits, excluded_names, find_specs, is_excluded, versions_by_api
 from ml.weak_labels import Example, weak_examples
 
 PROVIDER_LIMIT = 2000
@@ -43,7 +43,7 @@ def collect(root: Path, seed: int) -> tuple[dict[str, list[Example]], dict]:
         except SpecError:
             counts["unusable"] += 1
             continue
-        if any(name in index.title.lower() for name in names):
+        if is_excluded(index.title, names):
             counts["excluded"] += 1
             continue
         found = weak_examples(api, index, build_resources(index), random.Random(f"{seed}:{api}"), min(300, room))

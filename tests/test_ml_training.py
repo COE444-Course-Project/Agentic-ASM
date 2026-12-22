@@ -8,7 +8,7 @@ import unittest
 from evolve.matching.features import CachedEncoder
 from evolve.resources import build_resources
 from evolve.spec_index import index_spec
-from ml.corpus import SpecRef, assign_splits, comparable, find_specs, versions_by_api
+from ml.corpus import SpecRef, assign_splits, comparable, find_specs, is_excluded, versions_by_api
 from ml.train_matcher import collect, fit
 from ml.weak_labels import weak_examples
 from tests.m0_fixtures import FakeEncoder
@@ -67,6 +67,12 @@ class TrainingDataTests(unittest.TestCase):
             refs, skipped = find_specs(root, ["crapi"])
             self.assertEqual(skipped["excluded"], 1)
             self.assertEqual([r.version for r in versions_by_api(comparable(refs))["a.com"]], ["9.0", "10.0"])
+
+    def test_exclusion_matches_whole_words_only(self):
+        self.assertTrue(is_excluded("OWASP crAPI", ["crapi"]))
+        self.assertTrue(is_excluded("github.com/crapi-api", ["crapi"]))
+        self.assertTrue(is_excluded("Genome Nexus API", ["genome-nexus"]))
+        self.assertFalse(is_excluded("webscraping.ai", ["crapi"]))
 
     def test_gold_providers_are_never_collected(self):
         with tempfile.TemporaryDirectory() as folder:

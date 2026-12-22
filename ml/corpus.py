@@ -40,6 +40,13 @@ def excluded_names(path: Path = EXCLUDED_FILE) -> list[str]:
     return [line for line in lines if line and not line.startswith("#")]
 
 
+def is_excluded(text: str, names: list[str]) -> bool:
+    """Whole words only: 'crapi' must not match 'webscraping'."""
+    def words(value: str) -> str:
+        return f" {' '.join(re.findall('[a-z0-9]+', value.lower()))} "
+    return any(words(name) in words(text) for name in names)
+
+
 def find_specs(root: Path, excluded: list[str]) -> tuple[list[SpecRef], dict[str, int]]:
     """Return usable specs plus a count of everything skipped, so nothing disappears silently."""
     base = Path(root) / "APIs"
@@ -50,7 +57,7 @@ def find_specs(root: Path, excluded: list[str]) -> tuple[list[SpecRef], dict[str
         parts = path.relative_to(base).parts[:-1]
         if len(parts) < 2:
             continue
-        if any(name in "/".join(parts).lower() for name in excluded):
+        if is_excluded("/".join(parts), excluded):
             skipped["excluded"] += 1
         elif path.stat().st_size > MAX_BYTES:
             skipped["too_large"] += 1
