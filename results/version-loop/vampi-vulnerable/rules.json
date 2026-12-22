@@ -1,0 +1,38 @@
+{
+  "rules": [
+    {
+      "operation": "GET /books/v1/{book_title}",
+      "check": "owner_in_reply",
+      "where": "",
+      "field": "owner",
+      "source": "",
+      "result": "",
+      "roles": [
+        "True"
+      ],
+      "template": "book:0.1:GET /books/v1/{book_title}"
+    },
+    {
+      "operation": "GET /users/v1/_debug",
+      "check": "role",
+      "where": "",
+      "field": "",
+      "source": "",
+      "result": "",
+      "roles": [
+        "True"
+      ],
+      "template": "policy:0.1:GET /users/v1/_debug"
+    },
+    {
+      "operation": "PUT /users/v1/{username}/password",
+      "check": "caller_is",
+      "where": "path",
+      "field": "username",
+      "source": "",
+      "result": "",
+      "roles": [],
+      "template": "user:0.1:PUT /users/v1/{username}/password"
+    }
+  ]
+}

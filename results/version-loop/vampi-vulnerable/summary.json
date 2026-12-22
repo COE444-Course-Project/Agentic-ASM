@@ -1,0 +1,105 @@
+{
+  "target": "VAmPI",
+  "matcher": "rules",
+  "code_commit": "baa3d43ee0b10cf40e4405657826d9726fc181f7",
+  "spec_sha256": [
+    "4211bc632a20ad0456b0bf3f0034833fe7eb62d980884dbba60c69e7ca488b1e"
+  ],
+  "versions": [
+    {
+      "version": "0.1",
+      "endpoints": 14,
+      "checked": 12,
+      "new": [
+        "GET /",
+        "GET /books/v1",
+        "POST /books/v1",
+        "GET /books/v1/{book_title}",
+        "GET /createdb",
+        "GET /me",
+        "GET /users/v1",
+        "GET /users/v1/_debug",
+        "POST /users/v1/login",
+        "POST /users/v1/register",
+        "GET /users/v1/{username}",
+        "DELETE /users/v1/{username}",
+        "PUT /users/v1/{username}/email",
+        "PUT /users/v1/{username}/password"
+      ],
+      "changed": [],
+      "links": [],
+      "old_repairs": 0,
+      "old_repairs_held": 0,
+      "old_repairs_leaking": 0,
+      "findings": [
+        {
+          "operation": "GET /books/v1/{book_title}",
+          "flaw": "BOLA",
+          "trigger": "generic",
+          "resource": "book",
+          "via": "book_title",
+          "reason": "another person's data came back",
+          "leaked": [
+            "owner",
+            "secret"
+          ],
+          "version": "0.1",
+          "rule": "owner_in_reply",
+          "sent": 165,
+          "before": "",
+          "listed": true
+        },
+        {
+          "operation": "GET /users/v1/_debug",
+          "flaw": "BFLA",
+          "trigger": "policy",
+          "resource": "",
+          "via": "",
+          "reason": "open to people without the required role",
+          "leaked": [],
+          "version": "0.1",
+          "rule": "role",
+          "sent": 287,
+          "before": "",
+          "listed": false
+        },
+        {
+          "operation": "PUT /users/v1/{username}/password",
+          "flaw": "BOLA",
+          "trigger": "generic",
+          "resource": "user",
+          "via": "username",
+          "reason": "the owner's data was changed",
+          "leaked": [
+            "/users/v1/_debug password",
+            "sign in"
+          ],
+          "version": "0.1",
+          "rule": "caller_is",
+          "sent": 663,
+          "before": "",
+          "listed": true
+        }
+      ],
+      "passed": [
+        "DELETE /users/v1/{username}"
+      ],
+      "unclear": {
+        "POST /books/v1": "answered 500",
+        "POST /users/v1/register": "accepted, but the owner's data did not visibly change",
+        "GET /users/v1/{username}": "answered with data this person can also see at GET /users/v1/_debug, so it may be public",
+        "PUT /users/v1/{username}/email": "accepted, but the owner's data did not visibly change"
+      },
+      "not_tried": [
+        "GET /",
+        "GET /books/v1",
+        "GET /me",
+        "GET /users/v1"
+      ],
+      "rolled_back": 0,
+      "normal_use_served": 21,
+      "normal_use_tried": 21,
+      "requests": 961
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+{
+  "rules": [
+    {
+      "operation": "GET /reports/revenue",
+      "check": "role",
+      "where": "",
+      "field": "",
+      "source": "",
+      "result": "",
+      "roles": [
+        "staff"
+      ],
+      "template": "policy:3:GET /reports/revenue"
+    },
+    {
+      "operation": "GET /shipments/{trackingCode}",
+      "check": "in_own_list",
+      "where": "path",
+      "field": "trackingCode",
+      "source": "GET /orders",
+      "result": "[].trackingCode",
+      "roles": [
+        "staff"
+      ],
+      "template": "shipment:3:GET /shipments/{trackingCode}"
+    },
+    {
+      "operation": "GET /gift-notes/{noteId}",
+      "check": "owner_in_reply",
+      "where": "",
+      "field": "customer",
+      "source": "",
+      "result": "",
+      "roles": [
+        "staff"
+      ],
+      "template": "giftnote:4:GET /gift-notes/{noteId}"
+    },
+    {
+      "operation": "POST /orders/bulk-status",
+      "check": "owner_of",
+      "where": "body",
+      "field": "orderIds[]",
+      "source": "GET /orders/{orderId}",
+      "result": "placedBy",
+      "roles": [],
+      "template": "bulkstatus:5:POST /orders/bulk-status"
+    },
+    {
+      "operation": "GET /orders/{orderId}",
+      "check": "owner_in_reply",
+      "where": "",
+      "field": "placedBy",
+      "source": "",
+      "result": "",
+      "roles": [
+        "staff"
+      ],
+      "template": "order:5:GET /orders/{orderId}"
+    },
+    {
+      "operation": "GET /v2/orders/{orderId}",
+      "check": "owner_in_reply",
+      "where": "",
+      "field": "order.placedBy",
+      "source": "",
+      "result": "",
+      "roles": [
+        "staff"
+      ],
+      "template": "order:5:GET /v2/orders/{orderId}"
+    },
+    {
+      "operation": "GET /invoices/{invoiceId}",
+      "check": "owner_of",
+      "where": "reply",
+      "field": "orderId",
+      "source": "GET /orders/{orderId}",
+      "result": "placedBy",
+      "roles": [
+        "staff"
+      ],
+      "template": "invoice:5:GET /invoices/{invoiceId}"
+    },
+    {
+      "operation": "POST /orders/{orderId}/cancel",
+      "check": "owner_of",
+      "where": "path",
+      "field": "orderId",
+      "source": "GET /orders/{orderId}",
+      "result": "placedBy",
+      "roles": [],
+      "template": "order:5:POST /orders/{orderId}/cancel"
+    },
+    {
+      "operation": "GET /orders/{orderId}/history",
+      "check": "owner_of",
+      "where": "path",
+      "field": "orderId",
+      "source": "GET /orders/{orderId}",
+      "result": "placedBy",
+      "roles": [
+        "staff"
+      ],
+      "template": "order:5:GET /orders/{orderId}/history"
+    },
+    {
+      "operation": "GET /warranties/{warrantyId}",
+      "check": "owner_in_reply",
+      "where": "",
+      "field": "customer",
+      "source": "",
+      "result": "",
+      "roles": [
+        "staff"
+      ],
+      "template": "warranty:5:GET /warranties/{warrantyId}"
+    }
+  ]
+}

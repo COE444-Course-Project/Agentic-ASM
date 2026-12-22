@@ -1,6 +1,7 @@
 # Multi-version loop with a learned Matcher: design
 
 Status: approved 22 December 2026; the gate and data split in section 4 were corrected while planning M0
+Changed while building: see "Where the code differs from the design" in `HANDOFF.md`
 Implements: action list, Phase 2 item 1 (multi-version system). Feeds experiments E1 to E5.
 
 ## 1. What we are building and why

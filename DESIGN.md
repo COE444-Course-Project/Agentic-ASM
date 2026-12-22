@@ -364,7 +364,7 @@ The scoreboard's fix rate counts **repairs** (a regression re-fixed counts again
 A detail tab in the findings layout: lead text, two file inputs with lavender pill pickers, one filled button (Compare versions) and one outline (Try the example). Each new endpoint is a finding row saying which data it reaches and through which field, with an info-violet pill naming what found it (rules, model or both). Model scores are shown as scores, never as percentages. No red, green or amber: a link is a place to check, not a verdict.
 
 ### Version loop tab
-Same layout as the Matcher tab: lead text, one select, one filled button. One group per version, with a muted line for earlier repairs and normal use, then a finding row per broken endpoint. The info-violet pill appears only where the Matcher was needed. An endpoint that could not be repaired says so in warning text; endpoints that were not attacked are counted in the status line and never called safe.
+Same layout as the Matcher tab: lead text, one select, one filled button. One group per version, with a muted line for earlier repairs and normal use, then a finding row per broken endpoint and per endpoint that could not be decided. The info-violet pill appears only where the Matcher was needed. An endpoint that could not be repaired says so in warning text; endpoints that were not attacked are counted in the status line and never called safe.
 
 ### Drawers
 Right-side sheet, min(520px, 100vw), white, slides in over 320ms on the ease-out curve with the 35% ink scrim; sections separated by hairlines. Guide and Lab controls.

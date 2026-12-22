@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "operation": "GET /users/v1/_debug",
+      "check": "role",
+      "where": "",
+      "field": "",
+      "source": "",
+      "result": "",
+      "roles": [
+        "True"
+      ],
+      "template": "policy:0.1:GET /users/v1/_debug"
+    }
+  ]
+}

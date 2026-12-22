@@ -508,7 +508,7 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
       <div class="fgroup" id="mtFacts" hidden><h3>How far to trust the model</h3><p class="mt-lead" id="mtFactsText"></p></div>
     </div>
     <div data-dpane="versions" id="versions" hidden>
-      <p class="mt-lead">Follows one API through its versions. For each version it finds the new endpoints, tries to reach another person's data through them, and adds a rule to the guard in front of the API when that works. A rule stays only if the attack then fails and normal users still get everything they had. This runs on a small practice shop built into the project.</p>
+      <p class="mt-lead">Follows one API through its versions. For each version it tries to reach another person's data through every endpoint, and adds a rule to the guard in front of the API when that works. A rule stays only if the attack then fails and normal users still get everything they had. Old repairs are tested again in every version, and made again if they broke. This runs on a small practice shop built into the project.</p>
       <form class="mt-form" id="vlForm">
         <div class="field"><label for="vlMatcher">Matcher</label><select id="vlMatcher"><option value="rules">Rules only</option><option value="trained">Rules and trained model (experimental)</option><option value="none">Off</option></select></div>
         <div class="actions"><button class="btn primary" id="vlRun" type="submit">Run 5 versions</button></div>
@@ -538,7 +538,7 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
       <div id="guideTpl"></div>
       <p style="margin-top:12px">B1 to B7 map to OWASP API1:2023 Broken Object Level Authorization; V1 maps to API5:2023 Broken Function Level Authorization.</p></section>
     <section><h3>The Matcher</h3>
-      <p>The Matcher tab compares two versions of one API. <b>Rules</b> link a new endpoint to existing data when the names or shared definitions line up. The <b>model</b> is trained on public API files and also catches less obvious names. It points at endpoints worth attacking and defending; it does not test them. The Version loop tab uses it to decide what to try. The closed loop on the lab does not use it.</p></section>
+      <p>The Matcher tab compares two versions of one API. <b>Rules</b> link a new endpoint to existing data when the names or shared definitions line up. The <b>model</b> is trained on public API files and also catches less obvious names. It points at endpoints worth attacking and defending; it does not test them. The Version loop tab uses the rules to decide what to try, and the model too if you choose it. The closed loop on the lab does not use it.</p></section>
     <section><h3>LLM-sampled checks</h3>
       <p>Every collection is always checked with plain HTTP requests. Setting LLM-sampled checks above 0 also sends that many random collections to your local Ollama model, which decides and sends the request itself. It is graded from the real responses, never from the model's say-so. Results appear in Findings tagged "LLM".</p></section>
     <section><h3>Lab controls</h3>
@@ -1053,7 +1053,7 @@ $("#mtExample").onclick = () => mtCompare(async () => ({ example: true }));
 /* ---------------- version loop ---------------- */
 const VL_RULE = { owner_in_reply: "checks the owner named in the reply", owner_of: "looks up whose object it is", in_own_list: "checks the object is in the caller's own list",
   caller_is: "allows only the person named in the address", role: "checks the caller's role" };
-const VL_BEFORE = { "": "", safe: ". An earlier version refused this", found: ". Known, but never repaired", repaired: ". The earlier repair stopped working" };
+const VL_BEFORE = { "": "", safe: ". An earlier version refused this", found: ". Known, but never repaired", repaired: " without the guard. The earlier repair stopped working" };
 function vlStatus(text, err) { const el = $("#vlStatus"); el.textContent = text; el.classList.toggle("err", !!err); }
 function renderVersions(d) {
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
