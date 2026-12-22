@@ -74,5 +74,11 @@ Written on 2026-12-22 before the fine-tuned model was scored on any validation p
 - **Main number:** average precision on links the rules would miss.
 - **Keep it only if** it beats the untrained sum by at least 0.05, and the 95% interval of that difference, resampling
   whole providers, is above 0. Otherwise the current model stays.
+- **Also required, added before scoring:** the same difference must stay above 0 without the `hidden_name` examples. Their
+  abbreviations (`ordNum`, `refCode`) are made up by this project, so the model could simply learn how they are made.
+- **Chosen settings:** 3 passes, rate 3e-5, the model reads the field, its endpoint and its neighbours. On 73 held-out
+  training providers this scored 0.694 against 0.581 for the untrained sum.
+- **Shortcut checks on those providers:** with the field removed the text model scores 0.131 (chance is 0.125), and with
+  only the field it scores 0.616 of its full 0.639, so it is reading the field and not guessing from the rest.
 - **Known limit:** these validation providers were already used to report the earlier models, and the labels are automatic.
   Passing means "worth taking to the hand-labelled gate", not "better on real APIs".

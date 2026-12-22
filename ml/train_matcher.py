@@ -11,16 +11,18 @@ import json
 from pathlib import Path
 import random
 
-from evolve.matching.embedding import SentenceEncoder
+from evolve.matching.embedding import TEXT_MODEL, SentenceEncoder, weights_hash
 from evolve.matching.features import (FEATURES, TUNED_FEATURES, CachedEncoder, field_text, link_text, operation_text,
                                       pair_features, resource_text)
 from evolve.matching.rules import RuleMatcher
 from evolve.resources import build_resources
 from evolve.spec_index import SpecError, index_spec, load_spec
 from ml.corpus import assign_splits, excluded_names, find_specs, is_excluded, versions_by_api
+from ml.fine_tune import hold_out, tune
 from ml.weak_labels import Example, weak_examples
 
 PROVIDER_LIMIT = 2000
+EPOCHS, RATE = 3, 3e-5  # chosen on held-out training providers
 # Every graded signal of likeness, added with equal weight: what combining them gives without any training.
 SIMILARITIES = ("token_overlap", "trigram", "sibling_overlap", "description_mentions", "field_similarity",
                 "operation_similarity")
@@ -108,17 +110,29 @@ def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder,
               "validation_apis": len({e.api for e in validation}), "one_sided_features": one_sided(x, y),
               "single_feature_average_precision": single,  # shows whether training beats one simple signal
               "validation_by_kind": {}}
-    part = [[values[i] for i in kept] for values in (vy, scores, compared["untrained_sum"])]
-    providers = [validation[i].api.split("/")[0] for i in kept]
-    low, high = provider_interval(*part, providers, seed) if missed["links"] else (None, None)
-    report["gain_over_untrained_sum"] = {"links_missed_by_rules": missed["model"] - missed["untrained_sum"]
-                                         if missed["links"] else None, "low": low, "high": high, "providers": len(set(providers))}
+    report["gain_over_untrained_sum"] = gain(validation, scores, compared["untrained_sum"], kept, seed)
+    # The hidden_name examples use abbreviations this project invented, so the gain must not depend on them.
+    report["gain_without_made_up_names"] = gain(validation, scores, compared["untrained_sum"],
+                                                [i for i in kept if validation[i].kind != "hidden_name"], seed)
     for kind in sorted({e.kind for e in validation}):
         rows = [i for i, e in enumerate(validation) if e.kind == kind]
         if len({vy[i] for i in rows}) == 2:
             report["validation_by_kind"][kind] = float(
                 average_precision_score([vy[i] for i in rows], [scores[i] for i in rows]))
     return model, report
+
+
+def gain(examples: list[Example], scores: list[float], untrained: list[float], rows: list[int], seed: int) -> dict:
+    from sklearn.metrics import average_precision_score
+
+    y, a, b = ([values[i] for i in rows] for values in ([e.label for e in examples], scores, untrained))
+    providers = [examples[i].api.split("/")[0] for i in rows]
+    result = {"links": sum(y), "providers": len(set(providers))}
+    if not result["links"]:
+        return result
+    model, baseline = float(average_precision_score(y, a)), float(average_precision_score(y, b))
+    low, high = provider_interval(y, a, b, providers, seed)
+    return {**result, "model": model, "untrained_sum": baseline, "difference": model - baseline, "low": low, "high": high}
 
 
 def provider_interval(y: list[int], a: list[float], b: list[float], providers: list[str], seed: int,
@@ -163,14 +177,26 @@ def main():
     parser.add_argument("--encoder-revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=444)
+    parser.add_argument("--fine-tune", action="store_true", help="also train the text model (about 7 minutes on an M2 Pro)")
+    parser.add_argument("--text-model", type=Path, help="use this fine-tuned text model instead of training one")
     args = parser.parse_args()
     data, counts = collect(args.corpus, args.seed)
     encoder = CachedEncoder(SentenceEncoder(args.encoder_revision))
-    model, report = fit(data["train"], data["validation"], encoder, args.seed)
+    args.output.mkdir(parents=True, exist_ok=True)
+    train, tuned, extra = data["train"], None, {}
+    if args.fine_tune or args.text_model:
+        folder = args.text_model or args.output / "text-model"
+        rest, train = hold_out(train)
+        if args.fine_tune:
+            tune(rest, TEXT_MODEL, args.encoder_revision, args.seed, EPOCHS, RATE,
+                 lambda number, _: print(f"epoch {number} of {EPOCHS} done", flush=True)).save_pretrained(str(folder))
+        tuned = CachedEncoder(SentenceEncoder(None, str(folder), local_only=True))
+        extra = {"text_model_sha256": weights_hash(folder)}
+    model, report = fit(train, data["validation"], encoder, args.seed, tuned)
+    model.update(extra)
     model.update(encoder_revision=args.encoder_revision, corpus_commit=args.corpus_commit, seed=args.seed)
     report.update(specs=counts, examples={split: dict(Counter(f"{e.kind}:{e.label}" for e in rows))
                                           for split, rows in data.items()})
-    args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "model.json").write_text(json.dumps(model, indent=2))
     (args.output / "training-report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))

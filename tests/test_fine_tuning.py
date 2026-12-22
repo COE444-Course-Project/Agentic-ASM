@@ -8,7 +8,7 @@ from evolve.resources import build_resources
 from evolve.spec_index import index_spec
 from evolve.version_diff import added_operations
 from ml.fine_tune import groups, hold_out
-from ml.train_matcher import fit, provider_interval
+from ml.train_matcher import fit, provider_interval, rules_find
 from ml.weak_labels import weak_examples
 from tests.m0_fixtures import ORDERS_V1, ORDERS_V2, FakeEncoder
 from tests.test_ml_training import shop
@@ -60,6 +60,10 @@ class FineTuningTests(unittest.TestCase):
         self.assertIn("tuned_text", report["missed_by_rules"])
         self.assertEqual(report["gain_over_untrained_sum"]["providers"], 1)
         self.assertNotIn("tuned_similarity", FEATURES)
+        natural = report["gain_without_made_up_names"]
+        hidden = sum(e.label for e in validation if e.kind == "hidden_name" and not rules_find(e))
+        self.assertGreater(hidden, 0)
+        self.assertEqual(natural["links"], report["missed_by_rules"]["links"] - hidden)
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "needs requirements-ml.txt")
     def test_interval_resamples_whole_providers(self):

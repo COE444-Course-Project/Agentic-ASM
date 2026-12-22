@@ -1,4 +1,7 @@
 """Untrained baseline: plain text similarity from a general pretrained model."""
+import hashlib
+from pathlib import Path
+
 from evolve.matching.base import Match, ranked, signal_for
 from evolve.matching.features import CachedEncoder, Encoder, field_text, operation_text, resource_text
 from evolve.resources import Resource
@@ -7,10 +10,17 @@ from evolve.spec_index import Operation
 VERSION = "embedding-2"
 
 
+TEXT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+
+
+def weights_hash(folder: Path) -> str:
+    return hashlib.sha256((Path(folder) / "model.safetensors").read_bytes()).hexdigest()
+
+
 class SentenceEncoder:
     """all-MiniLM-L6-v2 at a fixed revision. Imported lazily so rules need no ML packages."""
 
-    def __init__(self, revision: str, name: str = "sentence-transformers/all-MiniLM-L6-v2",
+    def __init__(self, revision: str | None, name: str = TEXT_MODEL,
                  local_only: bool = False):
         from sentence_transformers import SentenceTransformer
         self.model = SentenceTransformer(name, revision=revision, local_files_only=local_only)
