@@ -54,6 +54,17 @@ class RuleMatcherTests(unittest.TestCase):
         self.assertEqual(match_new("/audit", {"get": {"responses": returns({"userId": {"type": "string"}})}}),
                          {("user", "response")})
 
+    def test_collection_paths_reach_the_resource(self):
+        self.assertEqual(match_new("/orders/export", {"get": {"responses": {}}}), {("order", "path")})
+
+    def test_shared_response_wrapper_links_to_nothing(self):
+        wrapper = {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Envelope"}}}}}
+        paths = {f"/{n}/{{id}}": {"get": {"responses": wrapper}} for n in ("orders", "users", "bills")}
+        doc = {"paths": paths, "components": {"schemas": {"Envelope": {"properties": {"ok": {"type": "boolean"}}}}}}
+        old = index_spec(doc)
+        doc["paths"] = {**paths, "/health": {"get": {"responses": wrapper}}}
+        self.assertEqual(RuleMatcher().match(added_operations(old, index_spec(doc)), build_resources(old)), [])
+
 
 if __name__ == "__main__":
     unittest.main()

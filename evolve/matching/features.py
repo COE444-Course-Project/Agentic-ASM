@@ -4,12 +4,12 @@ from __future__ import annotations
 import math
 from typing import Protocol
 
-from evolve.names import GENERIC, is_identifier, resource_key, tokens
-from evolve.resources import Resource, path_resources, specific_identifiers
+from evolve.names import GENERIC, is_identifier, tokens
+from evolve.resources import Resource, specific_identifiers
 from evolve.spec_index import Field, Operation
 
 FEATURES = ("token_overlap", "trigram", "name_contains_resource", "is_identifier", "is_generic", "known_identifier",
-            "sibling_overlap", "description_mentions", "path_mentions", "in_path", "in_query", "in_body",
+            "sibling_overlap", "description_mentions", "in_path", "in_query", "in_body",
             "in_response", "field_similarity", "operation_similarity")
 
 
@@ -57,7 +57,6 @@ def _trigrams(text: str) -> set[str]:
 def pair_features(op: Operation, f: Field, r: Resource, encoder: CachedEncoder) -> list[float]:
     name, target = tokens(f.name), tokens(r.name)
     joined = "".join(name)
-    literals = {resource_key(literal) for literal, _ in path_resources(op.path)}
     values = (
         _jaccard(set(name) - GENERIC, set(target)),
         _jaccard(_trigrams(joined), _trigrams("".join(target))),
@@ -67,7 +66,6 @@ def pair_features(op: Operation, f: Field, r: Resource, encoder: CachedEncoder) 
         joined in specific_identifiers(r),
         _jaccard({"".join(tokens(s)) for s in f.siblings}, {"".join(tokens(s)) for s in r.field_names}),
         bool(target) and set(target) <= set(tokens(f.description)),
-        r.id in literals,
         f.location == "path", f.location == "query", f.location == "body", f.location == "response",
         encoder.similarity(field_text(f), resource_text(r)),
         encoder.similarity(operation_text(op), resource_text(r)),

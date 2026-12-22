@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from evaluation import gold
 from evaluation.gold import LabelError, _cell, compare, read_labels, write_sample
-from evaluation.matcher_gate import BASELINES, METHOD, decide, evaluate, suggested_size
+from evaluation.matcher_gate import BASELINES, BUDGET, METHOD, decide, evaluate, suggested_size
 from evolve.matching.embedding import EmbeddingMatcher
 from evolve.matching.hybrid import RulesThen
 from evolve.matching.rules import RuleMatcher
@@ -31,7 +33,10 @@ class GoldTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "openapi.json").write_text(json.dumps(doc))
         self.gold = self.root / "gold"
-        self.assertEqual(write_sample(self.root, self.gold, 5, 0, 444), 1)
+        small = patch.object(gold, "MIN_RESOURCES", 1)  # the example API is deliberately tiny
+        small.start()
+        self.addCleanup(small.stop)
+        self.assertEqual(write_sample(self.root, self.gold, 5, [], 444), 1)
 
     def label(self, name, value):
         with (self.gold / "to-label.csv").open(newline="") as handle:
@@ -50,7 +55,7 @@ class GoldTests(unittest.TestCase):
         self.assertIn("GET /invoices/{invoiceId}", text)
         self.assertNotIn("GET /orders/{id}", text)
         with self.assertRaises(FileExistsError):
-            write_sample(self.root, self.gold, 5, 0, 444)
+            write_sample(self.root, self.gold, 5, [], 444)
 
     def test_labels_are_validated(self):
         key = next(iter(read_labels(self.gold, self.label("ok.csv", "order"))))
@@ -60,6 +65,56 @@ class GoldTests(unittest.TestCase):
         for bad in ("", "ordr", "NONE; order"):
             with self.assertRaises(LabelError):
                 read_labels(self.gold, self.label("bad.csv", bad))
+
+    def test_unreadable_rows_name_their_line(self):
+        head = (self.gold / "to-label.csv").read_text().splitlines()[0]
+        good = self.label("ok.csv", "order").read_text()
+        for text, words in ((head + "\nP000,GET /invoices/{invoiceId}\n", "line 2"),
+                            (good.replace(",", ";"), "comma-separated"),
+                            (good.replace(",order,", ",OTHER:,"), "line 2"),
+                            (good.replace(",order,", ",OTHER:order,"), "line 2"),
+                            (good.replace("\n", "\n\n", 1).replace(",order,", ",ordr,"), "line 3")):
+            path = self.gold / "broken.csv"
+            path.write_text(text)
+            with self.assertRaises(LabelError) as caught:
+                read_labels(self.gold, path)
+            self.assertIn(words, str(caught.exception))
+        path.write_bytes(good.replace(",order,", ",OTHER:caf\u00e9,").encode("latin-1"))
+        with self.assertRaises(LabelError) as caught:
+            read_labels(self.gold, path)
+        self.assertIn("UTF-8", str(caught.exception))
+
+    def test_every_field_is_available_to_labellers(self):
+        with patch.object(gold, "FIELDS_SHOWN", 1):
+            write_sample(self.root, self.root / "short", 5, [], 444)
+        self.assertIn("more in fields.csv", (self.root / "short" / "to-label.csv").read_text())
+        with (self.root / "short" / "fields.csv").open(newline="") as handle:
+            self.assertEqual({r["field"] for r in csv.DictReader(handle)}, {"invoiceId", "orderId", "amount"})
+
+    def test_pilot_apis_never_reach_the_final_sample(self):
+        for name in ("b.com", "c.com", "d.com"):
+            for version, doc in (("1.0", ORDERS_V1), ("2.0", ORDERS_V2)):
+                folder = self.root / "APIs" / name / version
+                folder.mkdir(parents=True)
+                (folder / "openapi.json").write_text(json.dumps(doc))
+        def apis(folder):
+            return {p["api"] for p in json.loads((folder / "pairs.json").read_text())["pairs"]}
+        write_sample(self.root, self.root / "pilot", 2, [], 444)
+        write_sample(self.root, self.root / "final", 5, [self.root / "pilot"], 444)
+        self.assertEqual((len(apis(self.root / "pilot")), len(apis(self.root / "final"))), (2, 2))
+        self.assertFalse(apis(self.root / "pilot") & apis(self.root / "final"))
+
+    def test_apis_too_small_to_show_a_gain_are_skipped(self):
+        # With BUDGET or fewer resources, every matcher may propose all of them and no difference can show.
+        patch.stopall()
+        self.assertGreater(gold.MIN_RESOURCES, BUDGET)
+        with patch.object(gold, "MIN_RESOURCES", 3):
+            self.assertEqual(write_sample(self.root, self.root / "none", 5, [], 444), 0)
+
+    def test_labels_that_no_longer_fit_the_code_are_refused(self):
+        labels = self.label("a.csv", "order")
+        with patch("evaluation.matcher_gate.added_operations", return_value=[]), self.assertRaises(ValueError):
+            evaluate(self.root, self.gold, labels, {"rules": RuleMatcher()})
 
     def test_agreement(self):
         a, b, c = self.label("a.csv", "order"), self.label("b.csv", "order"), self.label("c.csv", "user")

@@ -78,6 +78,17 @@ class SpecIndexTests(unittest.TestCase):
         added = added_operations(index_spec(ORDERS_V1), index_spec(renamed))
         self.assertEqual([op.key for op in added], ["GET /invoices/{invoiceId}"])
 
+    def moved(self, old_paths, new_paths):
+        old, new = ({"paths": {p: {"get": {}} for p in paths}} for paths in (old_paths, new_paths))
+        return [op.path for op in added_operations(index_spec(old), index_spec(new))]
+
+    def test_moving_to_a_new_version_prefix_is_not_new(self):
+        self.assertEqual(self.moved(["/v1/orders/{id}"], ["/v2/orders/{orderId}", "/v2/bills"]), ["/v2/bills"])
+        self.assertEqual(self.moved(["/v1beta1/a"], ["/v1/a"]), [])
+
+    def test_a_second_version_beside_the_old_one_is_new(self):
+        self.assertEqual(self.moved(["/v1/orders"], ["/v1/orders", "/v2/orders"]), ["/v2/orders"])
+
 
 if __name__ == "__main__":
     unittest.main()

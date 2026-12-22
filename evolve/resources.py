@@ -1,6 +1,7 @@
 """Build the list of known resources from one version of an API."""
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 import re
 
@@ -73,6 +74,10 @@ def build_resources(index: SpecIndex) -> list[Resource]:
         draft.identifiers.update(dict.fromkeys(identifiers))
         draft.fields.update(dict.fromkeys(names))
         draft.refs.add(component)
+    # A component returned for several resources is a response wrapper unless it is named after this one.
+    uses = Counter(ref for d in drafts.values() for ref in d.refs)
+    for key, draft in drafts.items():
+        draft.refs = {ref for ref in draft.refs if uses[ref] == 1 or resource_key(ref) == key}
     return [Resource(key, d.name, tuple(d.identifiers), tuple(d.operations), tuple(d.operation_ids),
                      tuple(d.fields), frozenset(d.refs))
             for key, d in sorted(drafts.items())]

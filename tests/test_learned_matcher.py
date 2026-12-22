@@ -53,10 +53,18 @@ class LearnedMatcherTests(unittest.TestCase):
         for matcher in (EmbeddingMatcher(FakeEncoder(), -1.0), LearnedMatcher(model(), FakeEncoder(), 0.0)):
             self.assertEqual(matcher.match(empty, self.resources), [])
 
+    def test_embedding_baseline_reads_the_path_and_summary_too(self):
+        # The trained matcher does, so otherwise a win could come from extra input, not from training.
+        from dataclasses import replace
+        plain = replace(self.added[0], path="/x", summary="")
+        scores = [EmbeddingMatcher(FakeEncoder(), -1.0).match([op], self.resources)[0].score
+                  for op in (plain, replace(plain, summary="order order order"))]
+        self.assertNotEqual(*scores)
+
     def test_rules_come_first_without_duplicates(self):
         matches = RulesThen(RuleMatcher(), EmbeddingMatcher(FakeEncoder(), -1.0)).match(self.added, self.resources)
         self.assertEqual([m.resource for m in matches], ["order", "user"])
-        self.assertEqual(matches[0].matcher_version, "rules-1")
+        self.assertEqual(matches[0].matcher_version, "rules-2")
 
 
 if __name__ == "__main__":

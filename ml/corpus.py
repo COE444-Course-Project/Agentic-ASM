@@ -9,6 +9,7 @@ import re
 SPEC_NAMES = ("openapi.yaml", "openapi.json", "swagger.yaml", "swagger.json")
 VERSION = re.compile(r"v?[0-9]+([._-][0-9]+)*(-preview)?", re.I)
 MAX_BYTES = 5_000_000
+AZURE = {"azure.com", "windows.net"}  # both publish the same Azure services
 EXCLUDED_FILE = Path(__file__).with_name("excluded_apis.txt")
 
 
@@ -26,12 +27,12 @@ def assign_splits(refs: list[SpecRef]) -> dict[str, str]:
     Gold needs version history, which is rare outside Azure, so every other provider with an API in two or more
     comparable versions is gold. Training needs no history: it gets Azure and the single-version providers.
     """
-    gold = {r[0].provider for r in versions_by_api(comparable(refs)).values() if len(r) > 1} - {"azure.com"}
+    gold = {r[0].provider for r in versions_by_api(comparable(refs)).values() if len(r) > 1} - AZURE
     splits = {}
     for provider in {r.provider for r in refs}:
         bucket = int(hashlib.sha256(f"m0:{provider}".encode()).hexdigest(), 16) % 100
         splits[provider] = ("gold" if provider in gold else
-                            "train" if provider == "azure.com" or bucket < 85 else "validation")
+                            "train" if provider in AZURE or bucket < 85 else "validation")
     return splits
 
 

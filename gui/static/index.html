@@ -1035,7 +1035,7 @@ $("#mtExample").onclick = () => mtCompare(async () => ({ example: true }));
   const gate = !f.gate ? "The real test compares it with the rules on endpoints labelled by people. That has not been run yet."
     : f.gate.passed ? "On endpoints labelled by people, adding the model to the rules passed the test set in advance."
     : "On endpoints labelled by people, adding the model to the rules did not pass the test set in advance.";
-  $("#mtFactsText").textContent = `On API providers it had never seen, the trained model scored ${f.model_score.toFixed(2)} out of 1. Comparing the wording alone scored ${f.similarity_score.toFixed(2)}. The answers for that check were generated automatically from the API files. ${gate}`;
+  $("#mtFactsText").textContent = `On links the rules would miss, from API providers it had never seen, the trained model scored ${f.model_score.toFixed(2)} out of 1. Adding up the same clues without any training scored ${f.untrained_score.toFixed(2)}, and comparing the wording alone scored ${f.similarity_score.toFixed(2)}. The answers for that check were generated automatically from the API files. ${gate}`;
   $("#mtFacts").hidden = false;
 })();
 

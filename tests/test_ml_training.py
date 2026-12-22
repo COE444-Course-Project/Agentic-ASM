@@ -1,3 +1,4 @@
+from dataclasses import replace
 import importlib.util
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ from evolve.names import is_identifier
 from evolve.resources import build_resources
 from evolve.spec_index import index_spec
 from ml.corpus import SpecRef, assign_splits, comparable, find_specs, is_excluded, versions_by_api
-from ml.train_matcher import collect, fit
+from ml.train_matcher import collect, fit, one_sided
 from ml.weak_labels import weak_examples
 from tests.m0_fixtures import FakeEncoder
 
@@ -19,7 +20,7 @@ def shop(nouns):
     """An API where each resource embeds the next one and names it by id."""
     paths, schemas = {}, {}
     for noun, following in zip(nouns, nouns[1:] + nouns[:1]):
-        schemas[noun.title()] = {"properties": {
+        schemas[noun.title()] = {"description": f"One {noun}", "properties": {
             "id": {"type": "string"}, f"{following}Id": {"type": "string", "description": f"The {following}"},
             "assignee": {"$ref": f"#/components/schemas/{following.title()}"}, "active": {"type": "boolean"}}}
         body = {"200": {"content": {"application/json": {"schema": {"$ref": f"#/components/schemas/{noun.title()}"}}}}}
@@ -56,6 +57,17 @@ class TrainingDataTests(unittest.TestCase):
             looks = {is_identifier(e.field.name) for e in self.examples() if e.kind == kind and e.label}
             self.assertEqual(looks, {True, False}, kind)
 
+    def test_embedded_links_do_not_carry_the_target_description(self):
+        self.assertFalse([e for e in self.examples() if e.kind == "embedded_object" and e.field.description])
+
+    def test_one_sided_features_are_reported(self):
+        # A yes/no feature seen with only one label is a shortcut in how the labels were made.
+        rows = [[0.0] * len(FEATURES) for _ in range(120)]
+        for row in rows[:60]:
+            row[FEATURES.index("is_identifier")] = 1.0
+        self.assertEqual(one_sided(rows, [1] * 60 + [0, 1] * 30), ["is_identifier"])
+        self.assertEqual(one_sided(rows, [0, 1] * 60), [])
+
     def test_known_links_are_never_negative(self):
         for e in self.examples():
             if e.label == 0 and e.kind != "non_identifier":
@@ -67,6 +79,8 @@ class TrainingDataTests(unittest.TestCase):
         splits = assign_splits(single + history)
         self.assertEqual((splits["azure.com"], splits["h.com"]), ("train", "gold"))
         self.assertEqual({splits[r.provider] for r in single}, {"train", "validation"})
+        # windows.net republishes Azure services, so it must never be gold while Azure trains the model.
+        self.assertEqual(assign_splits([replace(r, provider="windows.net") for r in history])["windows.net"], "train")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for api, version in (("a.com", "10.0"), ("a.com", "9.0"), ("a.com", "beta"), ("b.com/crapi", "1")):
@@ -100,6 +114,8 @@ class TrainingDataTests(unittest.TestCase):
         self.assertGreater(report["validation_average_precision"], chance + .2)
         self.assertEqual(json.loads(json.dumps(model)), model)
         self.assertEqual(set(report["single_feature_average_precision"]), set(FEATURES))
+        self.assertEqual(set(report["missed_by_rules"]), {"links", "model", "embedding", "untrained_sum"})
+        self.assertEqual(report["validation_apis"], 1)
 
 
 if __name__ == "__main__":

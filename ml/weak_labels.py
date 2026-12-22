@@ -75,8 +75,9 @@ def weak_examples(api: str, index: SpecIndex, resources: list[Resource], rng: ra
                     add("same_object", op, f, f, r)
                 if _usable(f.object_ref, r) and ("embedded", f.name, r.id) not in seen:
                     seen.add(("embedded", f.name, r.id))
+                    # Its description comes from the target component and would name the answer.
                     name = rng.choice([f.name, f"{f.name}Id"])
-                    add("embedded_object", op, f, replace(f, name=name, type="string"), r)
+                    add("embedded_object", op, f, replace(f, name=name, type="string", description=""), r)
                 if (id_target(f.name) == r.id and f.location != "path"
                         and ("hidden", f.name) not in seen):
                     seen.add(("hidden", f.name))

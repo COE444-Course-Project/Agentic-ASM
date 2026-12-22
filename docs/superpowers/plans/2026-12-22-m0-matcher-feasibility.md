@@ -6,6 +6,9 @@
 
 **Architecture:** `evolve/` parses OpenAPI files, builds resources and holds interchangeable matchers. `ml/` turns public specs into weak training labels and fits a small classifier. `evaluation/` owns the hand-made labels and the pass/fail gate, and `evolve/` can never import it.
 
+> **After review (2026-12-22):** the code in this plan was the starting point. An independent review led to changes in
+> the reader, version diff, rules, labels, embedding baseline and sampling. The repository is the truth where they differ.
+
 **Tech Stack:** Python 3.13, PyYAML, scikit-learn, sentence-transformers (all-MiniLM-L6-v2), `unittest`.
 
 **Spec:** `docs/superpowers/specs/2026-12-22-multi-version-matcher-design.md` (sections 3, 4, 10 and 11)
@@ -2086,11 +2089,11 @@ that the result may be inconclusive.
 
 - [ ] **Freeze the model.** Commit any last change to `models/m0`. Nothing in `evolve/` or `models/` changes after this.
 
-- [ ] **Create and label the final set** with the Task 7 steps. Replace `40` with the agreed number; `--skip 10` keeps the
+- [ ] **Create and label the final set** with the Task 7 steps. Replace `40` with the agreed number; `--exclude gold/pilot` keeps the
 pilot APIs out.
 
 ```bash
-.venv/bin/python -m evaluation.gold sample --corpus ../openapi-directory --output gold/final --count 40 --skip 10
+.venv/bin/python -m evaluation.gold sample --corpus ../openapi-directory --output gold/final --count 40 --exclude gold/pilot
 ```
 
 - [ ] **Run the gate once**

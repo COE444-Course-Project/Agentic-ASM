@@ -4,7 +4,7 @@ from evolve.names import id_target, resource_key, tokens
 from evolve.resources import Resource, path_resources, specific_identifiers
 from evolve.spec_index import Operation
 
-VERSION = "rules-1"
+VERSION = "rules-2"
 
 
 class RuleMatcher:
@@ -19,6 +19,9 @@ class RuleMatcher:
         for literal, parameter in path_resources(op.path):
             if resource_key(literal) == resource.id:
                 return hit(parameter, "path")
+        for segment in op.path.split("/"):  # /orders/export reaches orders without naming one
+            if segment and not segment.startswith("{") and resource_key(segment) == resource.id:
+                return hit(segment, "path")
         for f in op.fields:
             if id_target(f.name) == resource.id or "".join(tokens(f.name)) in specific:
                 return hit(f.json_path, signal_for(f))

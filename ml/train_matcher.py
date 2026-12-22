@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from dataclasses import replace
 import json
 from pathlib import Path
 import random
@@ -13,18 +14,23 @@ import random
 from evolve.matching.embedding import SentenceEncoder
 from evolve.matching.features import (FEATURES, CachedEncoder, field_text, operation_text, pair_features,
                                       resource_text)
+from evolve.matching.rules import RuleMatcher
 from evolve.resources import build_resources
 from evolve.spec_index import SpecError, index_spec, load_spec
 from ml.corpus import assign_splits, excluded_names, find_specs, is_excluded, versions_by_api
 from ml.weak_labels import Example, weak_examples
 
 PROVIDER_LIMIT = 2000
+# Every graded signal of likeness, added with equal weight: what combining them gives without any training.
+SIMILARITIES = ("token_overlap", "trigram", "sibling_overlap", "description_mentions", "field_similarity",
+                "operation_similarity")
 
 
 def collect(root: Path, seed: int) -> tuple[dict[str, list[Example]], dict]:
     refs, skipped = find_specs(root, excluded_names())
     names, splits = excluded_names(), assign_splits(refs)
     counts, per_provider = Counter(skipped), Counter()
+    providers: dict[str, set] = {"train": set(), "validation": set()}
     data: dict[str, list[Example]] = {"train": [], "validation": []}
     apis = list(versions_by_api(refs).items())
     random.Random(seed).shuffle(apis)  # so a provider's limit is not filled alphabetically
@@ -49,8 +55,10 @@ def collect(root: Path, seed: int) -> tuple[dict[str, list[Example]], dict]:
         found = weak_examples(api, index, build_resources(index), random.Random(f"{seed}:{api}"), min(300, room))
         per_provider[ref.provider] += len(found)
         data[split].extend(found)
+        if found:
+            providers[split].add(ref.provider)
         counts["used"] += 1
-    return data, dict(counts)
+    return data, {**counts, "providers_with_examples": {split: len(names) for split, names in providers.items()}}
 
 
 def to_matrix(examples: list[Example], encoder: CachedEncoder) -> tuple[list[list[float]], list[int]]:
@@ -77,9 +85,19 @@ def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder,
              "scale": scaler.scale_.tolist(), "coef": classifier.coef_[0].tolist(),
              "intercept": float(classifier.intercept_[0]),
              "threshold": float(thresholds[max(range(len(f1)), key=f1.__getitem__)])}
+    column = {name: [row[i] for row in vx] for i, name in enumerate(FEATURES)}
+    compared = {"model": scores, "embedding": [a + b for a, b in zip(column["field_similarity"], column["operation_similarity"])],
+                "untrained_sum": [sum(row) for row in zip(*(column[name] for name in SIMILARITIES))]}
+    kept = [i for i, e in enumerate(validation) if not (e.label and rules_find(e))]
+    missed = {"links": sum(vy[i] for i in kept)}
+    missed.update({name: float(average_precision_score([vy[i] for i in kept], [values[i] for i in kept]))
+                   for name, values in compared.items()} if missed["links"] else dict.fromkeys(compared))
     single = {name: float(average_precision_score(vy, [row[i] for row in vx])) for i, name in enumerate(FEATURES)}
     report = {"validation_average_precision": float(average_precision_score(vy, scores)),
-              "embedding_only_average_precision": single["field_similarity"],
+              "embedding_only_average_precision": float(average_precision_score(vy, compared["embedding"])),
+              "untrained_sum_average_precision": float(average_precision_score(vy, compared["untrained_sum"])),
+              "missed_by_rules": missed,  # the number that matters: links the rules would not find by name or path
+              "validation_apis": len({e.api for e in validation}), "one_sided_features": one_sided(x, y),
               "single_feature_average_precision": single,  # shows whether training beats one simple signal
               "validation_by_kind": {}}
     for kind in sorted({e.kind for e in validation}):
@@ -88,6 +106,23 @@ def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder,
             report["validation_by_kind"][kind] = float(
                 average_precision_score([vy[i] for i in rows], [scores[i] for i in rows]))
     return model, report
+
+
+def one_sided(x: list[list[float]], y: list[int], least: int = 50) -> list[str]:
+    """Yes/no features that only ever appear with one label: a shortcut in the labels, not something to learn."""
+    found = []
+    for i, name in enumerate(FEATURES):
+        if {row[i] for row in x} <= {0.0, 1.0}:
+            labels = [label for row, label in zip(x, y) if row[i]]
+            if len(labels) >= least and len(set(labels)) == 1:
+                found.append(name)
+    return found
+
+
+def rules_find(e: Example) -> bool:
+    """Would the rules link this from names and paths? Schema references made the label, so they are hidden here."""
+    bare = replace(e.field, schema_ref=None, object_ref=None)
+    return bool(RuleMatcher().match([replace(e.operation, fields=(bare,), links=())], [e.resource]))
 
 
 def main():

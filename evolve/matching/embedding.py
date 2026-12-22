@@ -1,10 +1,10 @@
 """Untrained baseline: plain text similarity from a general pretrained model."""
 from evolve.matching.base import Match, ranked, signal_for
-from evolve.matching.features import CachedEncoder, Encoder, field_text, resource_text
+from evolve.matching.features import CachedEncoder, Encoder, field_text, operation_text, resource_text
 from evolve.resources import Resource
 from evolve.spec_index import Operation
 
-VERSION = "embedding-1"
+VERSION = "embedding-2"
 
 
 class SentenceEncoder:
@@ -25,11 +25,13 @@ class EmbeddingMatcher:
 
     def match(self, operations: list[Operation], resources: list[Resource]) -> list[Match]:
         self.encoder.warm([field_text(f) for op in operations for f in op.fields]
-                          + [resource_text(r) for r in resources])
+                          + [operation_text(op) for op in operations] + [resource_text(r) for r in resources])
         found = []
         for op in operations:
             for r in resources:
-                scored = [(self.encoder.similarity(field_text(f), resource_text(r)), f) for f in op.fields]
+                # Same text as the trained matcher reads: the field, and the operation's path and summary.
+                about = self.encoder.similarity(operation_text(op), resource_text(r))
+                scored = [((self.encoder.similarity(field_text(f), resource_text(r)) + about) / 2, f) for f in op.fields]
                 if scored:
                     score, f = max(scored, key=lambda pair: pair[0])
                     if score >= self.threshold:

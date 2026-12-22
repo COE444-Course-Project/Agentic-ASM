@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import random
 
-from evaluation.gold import read_labels
+from evaluation.gold import known_resources, read_labels
 from evolve.matching.base import Matcher
 from evolve.matching.embedding import EmbeddingMatcher, SentenceEncoder
 from evolve.matching.hybrid import RulesThen
@@ -86,7 +86,7 @@ def decide(rows: list[dict], seed: int = 444, samples: int = 10_000) -> dict:
 
 
 def evaluate(corpus: Path, gold: Path, labels: Path, matchers: dict[str, Matcher]) -> list[dict]:
-    truth = read_labels(gold, labels)
+    truth, listed = read_labels(gold, labels), known_resources(gold)
     rows = []
     for pair in json.loads((gold / "pairs.json").read_text())["pairs"]:
         for side in ("old", "new"):
@@ -95,8 +95,11 @@ def evaluate(corpus: Path, gold: Path, labels: Path, matchers: dict[str, Matcher
                 raise ValueError(f"{pair['pair']} {side}: spec changed since it was labelled")
         old, new = (index_spec(load_spec(corpus / pair[side]["path"])) for side in ("old", "new"))
         mine = {op: found for (name, op), found in truth.items() if name == pair["pair"]}
+        added, resources = added_operations(old, new), build_resources(old)
+        if {op.key for op in added} != set(mine) or {r.id for r in resources} != listed.get(pair["pair"], set()):
+            raise ValueError(f"{pair['pair']}: the code now lists other endpoints or resources than were labelled")
         rows.append({"pair": pair["pair"], "api": pair["api"], "provider": pair["provider"],
-                     **score_pair(added_operations(old, new), build_resources(old), mine, matchers)})
+                     **score_pair(added, resources, mine, matchers)})
     return rows
 
 

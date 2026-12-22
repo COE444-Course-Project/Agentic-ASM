@@ -15,22 +15,28 @@ Recorded 2026-12-22. The final comparison on hand-labelled pairs has **not** bee
 
 ```json
 {
-  "pairs": 17,
-  "new_operations": 160,
+  "pairs": 11,
+  "new_operations": 146,
   "pairs_by_provider": {
     "googleapis.com": 5,
-    "adyen.com": 4,
-    "amazonaws.com": 4,
-    "microsoft.com": 2,
-    "windows.net": 1,
-    "schooldigger.com": 1
+    "amazonaws.com": 3,
+    "adyen.com": 2,
+    "microsoft.com": 1
   }
 }
 ```
 
-This is below the 30 pairs the plan treats as the least worth deciding on. The current rules allow one pair per API, at
-most five APIs per provider and at most 40 new endpoints per pair. Lifting only the provider limit gives 37 APIs, 25 of
-them from Google, so results would lean towards Google's naming style. That choice is open.
+This is far below the 30 pairs the plan treats as the least worth deciding on. An earlier count of 17 was too high: it
+included endpoints that had only moved from `/v1/` to `/v2/`, APIs too small for any matcher to show a gain, and an Azure
+service republished by `windows.net`.
+
+| Choice | Pairs | Catch |
+|---|---|---|
+| Rules as they are | 11 | Too few |
+| No limit per provider | 15 | Still too few |
+| Test on Azure too, and never train on it | 148 | 132 are Azure, so one company's style dominates |
+
+The choice is open and must be made before anyone labels.
 
 ## Training
 
@@ -40,18 +46,20 @@ them from Google, so results would lean towards Google's naming style. That choi
   --encoder-revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 --output models/m0
 ```
 
-Average precision on 105 validation providers the model never saw (full report: `models/m0/training-report.json`):
+Average precision on 69 validation providers (109 APIs) the model never saw. Full report:
+`models/m0/training-report.json`.
 
-| Scorer | Average precision |
-|---|---|
-| Trained matcher | 0.821 |
-| Text similarity alone (best single signal) | 0.517 |
-| Letter overlap alone | 0.506 |
+| Scorer | Links the rules would miss (1,502) | All links |
+|---|---|---|
+| Trained matcher | 0.660 | 0.795 |
+| Same signals added up, no training | 0.618 | 0.762 |
+| Text similarity alone | 0.299 | 0.545 |
 
-An earlier version scored 0.836 on easier labels. In those, every link had a name ending in an id word, so the model
-scored `parentOrder` and `ordNum` near 0. The labels now include such names and the model finds both. It still misses
-synonyms with no description, such as `buyerId` for a customer.
+What this does and does not show:
 
-These labels are made automatically from the specs themselves. They show the training works; they do not show that the
-matcher beats the rules on real new endpoints. Only the hand-labelled gate can show that. The rules are not in the table
-because they read the same schema references that produce the labels.
+- Combining several signals helps a lot. **Training the weights adds only about 0.04**, so this model is a weak claim to
+  a machine learning contribution on its own.
+- The labels are made automatically from the specs. They do not show that the matcher beats the rules on real new
+  endpoints. Only the hand-labelled gate can show that.
+- Earlier runs reported 0.836 and 0.821. Both used labels with shortcuts: every link's name ended in an id word, and a
+  resource named in the path was never a wrong answer. Those numbers should not be quoted.

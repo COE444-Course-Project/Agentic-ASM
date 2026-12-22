@@ -97,6 +97,6 @@ def _json(path: Path) -> dict | None:
 
 def facts() -> dict:
     """What is known about the trained model, read from the saved reports and never typed in here."""
-    report = _json(MODEL_DIR / "training-report.json") or {}
-    return {"model_score": report.get("validation_average_precision"),
-            "similarity_score": report.get("embedding_only_average_precision"), "gate": _json(GATE_RESULT)}
+    missed = (_json(MODEL_DIR / "training-report.json") or {}).get("missed_by_rules") or {}
+    return {"model_score": missed.get("model"), "untrained_score": missed.get("untrained_sum"),
+            "similarity_score": missed.get("embedding"), "gate": _json(GATE_RESULT)}

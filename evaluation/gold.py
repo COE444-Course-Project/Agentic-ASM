@@ -2,7 +2,7 @@
 
   python -m evaluation.gold count --corpus DIR
   python -m evaluation.gold sample --corpus DIR --output gold/pilot --count 10
-  python -m evaluation.gold sample --corpus DIR --output gold/final --count N --skip 10
+  python -m evaluation.gold sample --corpus DIR --output gold/final --count N --exclude gold/pilot
   python -m evaluation.gold compare gold/pilot annotator-a.csv annotator-b.csv
 """
 from __future__ import annotations
@@ -21,6 +21,8 @@ from evolve.version_diff import added_operations
 from ml.corpus import assign_splits, comparable, excluded_names, find_specs, is_excluded, versions_by_api
 
 MAX_ADDED = 40  # every new operation is labelled, so a pair must stay small enough to finish
+MIN_RESOURCES = 4  # more than the gate's budget of 3; below that every matcher may propose everything
+FIELDS_SHOWN = 60  # in the sheet itself; fields.csv lists them all
 PER_PROVIDER = 5  # Google holds most non-Azure histories; do not let it dominate
 COLUMNS = ("pair", "operation", "summary", "fields", "resources", "via_field", "notes")
 
@@ -40,8 +42,8 @@ def candidate_pairs(root: Path, seed: int):
     refs, _ = find_specs(root, names)
     splits = assign_splits(refs)
     grouped = versions_by_api(comparable([r for r in refs if splits[r.provider] == "gold"]))
-    apis = sorted(grouped)
-    random.Random(seed).shuffle(apis)
+    # A hash per name, not a shuffle of the list: removing one API must not reorder the others.
+    apis = sorted(grouped, key=lambda api: hashlib.sha256(f"{seed}:{api}".encode()).hexdigest())
     per_provider = Counter()
     for api in apis:
         versions = grouped[api]
@@ -57,19 +59,20 @@ def candidate_pairs(root: Path, seed: int):
             if is_excluded(new.title, names):
                 continue
             added = added_operations(old, new)
-            if 1 <= len(added) <= MAX_ADDED and build_resources(old):
+            if 1 <= len(added) <= MAX_ADDED and len(build_resources(old)) >= MIN_RESOURCES:
                 per_provider[old_ref.provider] += 1
                 yield api, old_ref, new_ref, old, added
                 break  # one pair per API
 
 
-def write_sample(root: Path, output: Path, count: int, skip: int, seed: int) -> int:
+def write_sample(root: Path, output: Path, count: int, exclude: list[Path], seed: int) -> int:
     if (output / "pairs.json").exists():
         raise FileExistsError(f"{output} already holds a sample; labels must not be overwritten")
     output.mkdir(parents=True, exist_ok=True)
-    pairs, rows, known = [], [], []
+    used = {p["api"] for folder in exclude for p in json.loads((folder / "pairs.json").read_text())["pairs"]}
+    pairs, rows, known, every_field = [], [], [], []
     for number, (api, old_ref, new_ref, old, added) in enumerate(candidate_pairs(root, seed)):
-        if number < skip:
+        if api in used:
             continue
         if len(pairs) == count:
             break
@@ -83,12 +86,17 @@ def write_sample(root: Path, output: Path, count: int, skip: int, seed: int) -> 
                           "example_operations": _cell("; ".join(r.evidence_operations[:3])),
                           "fields": _cell(", ".join(r.field_names[:15]))})
         for op in added:
-            fields = "; ".join(f"{f.location}:{f.json_path}" for f in op.fields[:60])
+            fields = "; ".join(f"{f.location}:{f.json_path}" for f in op.fields[:FIELDS_SHOWN])
+            if len(op.fields) > FIELDS_SHOWN:
+                fields += f"; +{len(op.fields) - FIELDS_SHOWN} more in fields.csv"
+            every_field += [{"pair": pair, "operation": op.key, "location": f.location, "field": _cell(f.json_path),
+                             "description": _cell(f.description[:300])} for f in op.fields]
             rows.append({"pair": pair, "operation": op.key, "summary": _cell(op.summary), "fields": _cell(fields),
                          "resources": "", "via_field": "", "notes": ""})
-    (output / "pairs.json").write_text(json.dumps({"seed": seed, "skip": skip, "pairs": pairs}, indent=2))
+    (output / "pairs.json").write_text(json.dumps({"seed": seed, "excluded_apis": sorted(used), "pairs": pairs}, indent=2))
     for name, columns, data in (("to-label.csv", COLUMNS, rows),
-                                ("known-resources.csv", ("pair", "resource", "name", "example_operations", "fields"), known)):
+                                ("known-resources.csv", ("pair", "resource", "name", "example_operations", "fields"), known),
+                                ("fields.csv", ("pair", "operation", "location", "field", "description"), every_field)):
         with (output / name).open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, columns)
             writer.writeheader()
@@ -101,14 +109,33 @@ def _read(path: Path) -> list[dict]:
         return list(csv.DictReader(handle))
 
 
-def read_labels(folder: Path, sheet: Path) -> dict[tuple[str, str], frozenset[str]]:
-    """Resources are ids separated by ';', NONE, or OTHER:<name> for one missing from the list."""
+def _numbered(path: Path) -> list[tuple[int, dict]]:
+    """Rows of a labeller's sheet with their real line numbers. Spreadsheet programs export in many ways."""
+    try:
+        with Path(path).open(newline="", encoding="utf-8-sig") as handle:
+            reader = csv.DictReader(handle)
+            if not {"pair", "operation", "resources"} <= set(reader.fieldnames or ()):
+                raise LabelError(f"{path}: columns are missing; save it as comma-separated CSV")
+            return [(reader.line_num, row) for row in reader]
+    except UnicodeDecodeError:
+        raise LabelError(f"{path}: save it as CSV UTF-8") from None
+
+
+def known_resources(folder: Path) -> dict[str, set[str]]:
     known: dict[str, set[str]] = {}
     for row in _read(folder / "known-resources.csv"):
         known.setdefault(row["pair"], set()).add(row["resource"])
+    return known
+
+
+def read_labels(folder: Path, sheet: Path) -> dict[tuple[str, str], frozenset[str]]:
+    """Resources are ids separated by ';', NONE, or OTHER:<name> for one missing from the list."""
+    known = known_resources(folder)
     expected = {(r["pair"], r["operation"]) for r in _read(folder / "to-label.csv")}
     labels = {}
-    for line, row in enumerate(_read(sheet), start=2):
+    for line, row in _numbered(sheet):
+        if None in (row["pair"], row["operation"], row["resources"]):
+            raise LabelError(f"{sheet} line {line}: columns are missing")
         key = (row["pair"], row["operation"])
         values = [v.strip() for v in row["resources"].split(";") if v.strip()]
         if key not in expected or key in labels:
@@ -118,7 +145,10 @@ def read_labels(folder: Path, sheet: Path) -> dict[tuple[str, str], frozenset[st
         if "NONE" in values and len(values) > 1:
             raise LabelError(f"{sheet} line {line}: NONE cannot be combined with a resource")
         chosen = {("other:" + v[6:].strip().lower()) if v.upper().startswith("OTHER:") else v for v in values} - {"NONE"}
-        unknown = {v for v in chosen if not v.startswith("other:")} - known.get(row["pair"], set())
+        listed = known.get(row["pair"], set())
+        if "other:" in chosen or {v[6:] for v in chosen if v.startswith("other:")} & listed:
+            raise LabelError(f"{sheet} line {line}: OTHER needs the name of a resource that is not in the list")
+        unknown = {v for v in chosen if not v.startswith("other:")} - listed
         if unknown:
             raise LabelError(f"{sheet} line {line}: unknown resource {sorted(unknown)}")
         labels[key] = frozenset(chosen)
@@ -130,9 +160,7 @@ def read_labels(folder: Path, sheet: Path) -> dict[tuple[str, str], frozenset[st
 def compare(folder: Path, a: Path, b: Path) -> dict:
     """Cohen's kappa over every (new operation, known resource) decision."""
     first, second = read_labels(folder, a), read_labels(folder, b)
-    known: dict[str, set[str]] = {}
-    for row in _read(folder / "known-resources.csv"):
-        known.setdefault(row["pair"], set()).add(row["resource"])
+    known = known_resources(folder)
     both = only_a = only_b = neither = 0
     for key in first:
         for r in known[key[0]] | first[key] | second[key]:
@@ -159,7 +187,7 @@ def main():
     sample.add_argument("--corpus", type=Path, required=True)
     sample.add_argument("--output", type=Path, required=True)
     sample.add_argument("--count", type=int, required=True)
-    sample.add_argument("--skip", type=int, default=0)
+    sample.add_argument("--exclude", type=Path, action="append", default=[], help="folder of an earlier sample")
     sample.add_argument("--seed", type=int, default=444)
     check = commands.add_parser("compare")
     check.add_argument("folder", type=Path)
@@ -171,7 +199,7 @@ def main():
         print(json.dumps({"pairs": len(found), "new_operations": sum(n for _, n in found),
                           "pairs_by_provider": dict(Counter(p for p, _ in found).most_common())}, indent=2))
     elif args.command == "sample":
-        made = write_sample(args.corpus, args.output, args.count, args.skip, args.seed)
+        made = write_sample(args.corpus, args.output, args.count, args.exclude, args.seed)
         print(f"wrote {made} pair(s) to {args.output}")
         if made < args.count:
             raise SystemExit(f"only {made} of {args.count} requested pairs are available")

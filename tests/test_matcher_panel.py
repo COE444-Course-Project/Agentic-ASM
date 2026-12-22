@@ -53,8 +53,9 @@ class MatcherPanelTests(unittest.TestCase):
     def test_model_facts_come_from_the_training_report(self):
         report = json.loads((matcher_panel.MODEL_DIR / "training-report.json").read_text())
         facts = self.client.get("/api/matcher").get_json()
-        self.assertEqual(facts["model_score"], report["validation_average_precision"])
-        self.assertEqual(facts["similarity_score"], report["embedding_only_average_precision"])
+        missed = report["missed_by_rules"]
+        self.assertEqual([facts[k] for k in ("model_score", "untrained_score", "similarity_score")],
+                         [missed[k] for k in ("model", "untrained_sum", "embedding")])
         self.assertIsNone(facts["gate"])
 
     def test_page_has_the_tab(self):
