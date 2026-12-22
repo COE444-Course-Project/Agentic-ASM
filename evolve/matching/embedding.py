@@ -1,0 +1,36 @@
+"""Untrained baseline: plain text similarity from a general pretrained model."""
+from evolve.matching.base import Match, ranked, signal_for
+from evolve.matching.features import CachedEncoder, Encoder, field_text, resource_text
+from evolve.resources import Resource
+from evolve.spec_index import Operation
+
+VERSION = "embedding-1"
+
+
+class SentenceEncoder:
+    """all-MiniLM-L6-v2 at a fixed revision. Imported lazily so rules need no ML packages."""
+
+    def __init__(self, revision: str, name: str = "sentence-transformers/all-MiniLM-L6-v2"):
+        from sentence_transformers import SentenceTransformer
+        self.model = SentenceTransformer(name, revision=revision)
+
+    def encode(self, texts: list[str]) -> list[list[float]]:
+        return self.model.encode(texts, normalize_embeddings=True, show_progress_bar=False).tolist()
+
+
+class EmbeddingMatcher:
+    def __init__(self, encoder: Encoder, threshold: float):
+        self.encoder, self.threshold = CachedEncoder(encoder), threshold
+
+    def match(self, operations: list[Operation], resources: list[Resource]) -> list[Match]:
+        self.encoder.warm([field_text(f) for op in operations for f in op.fields]
+                          + [resource_text(r) for r in resources])
+        found = []
+        for op in operations:
+            for r in resources:
+                scored = [(self.encoder.similarity(field_text(f), resource_text(r)), f) for f in op.fields]
+                if scored:
+                    score, f = max(scored, key=lambda pair: pair[0])
+                    if score >= self.threshold:
+                        found.append(Match(op.key, r.id, f.json_path, signal_for(f), score, VERSION))
+        return ranked(found)
