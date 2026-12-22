@@ -98,6 +98,16 @@ class GuardTests(unittest.TestCase):
         for path in ("/orders/ord-91bc", "/invoices/inv-3302", "/shipments/TRK-20C9"):
             self.assertEqual(self.status("bob", "GET", path), 403, path)
 
+    def test_a_source_the_guard_cannot_run_is_a_refusal_not_a_crash(self):
+        # A rule whose source is not "METHOD /path" ("orders" has no method; "GET /orders" has no
+        # {parameter}) must deny the request, never raise. Regression: it used to hand the headers
+        # dict to httpx as the URL and crash the whole run.
+        self.rules.write([Rule("GET /shipments/{trackingCode}", "in_own_list", "path", "trackingCode", "orders", "[].x"),
+                          Rule("GET /invoices/{invoiceId}", where="reply", field="orderId", check="owner_of",
+                               source="GET /orders", result="customer")])
+        for path in ("/shipments/TRK-20C9", "/invoices/inv-3302"):
+            self.assertEqual(self.status("bob", "GET", path), 403, path)
+
     def test_unprotected_and_unknown_endpoints(self):
         self.assertEqual(self.status("alice", "GET", "/products/prd-1"), 200)
         self.assertEqual(self.status("alice", "GET", "/not-in-the-spec"), 404)

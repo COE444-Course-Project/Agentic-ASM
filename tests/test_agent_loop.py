@@ -84,6 +84,22 @@ class AgentLoopTests(unittest.TestCase):
         self.assertIn("GET /orders/{orderId}", found)
         self.assertFalse(found["GET /orders/{orderId}"].repaired)
 
+    def test_a_malformed_source_is_dropped_and_a_good_rule_still_repairs(self):
+        # The model can propose a source the guard cannot run ("orders" has no method,
+        # "GET /orders" has no {parameter}). These are dropped, the run never crashes, and
+        # the well-formed fallback rule still repairs the flaw.
+        class BrokenSource:
+            def propose(self, context):
+                if context["resource"] != "order" or not context["sent"]:
+                    return []
+                s = context["sent"][0]
+                return [RuleSpec("in_own_list", s["where"], s["field"], "orders", "[].id"),
+                        RuleSpec("owner_of", s["where"], s["field"], "GET /orders", "customer"),
+                        RuleSpec("owner_in_reply", field="customer")]
+        found = self.findings(run(bundle(defender=BrokenSource())))
+        self.assertIn("GET /orders/{orderId}", found)
+        self.assertTrue(found["GET /orders/{orderId}"].repaired)
+
     def test_attacker_agent_finds_an_oddly_named_field_the_mapper_missed(self):
         # mapper links nothing; the attacker proposes ordNum -> order
         agents = bundle(attacker=FakeLinks({"POST /return-quotes": [Pick("ordNum", "order")]}))

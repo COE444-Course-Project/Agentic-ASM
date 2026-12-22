@@ -272,7 +272,10 @@ class Guard:
         if rule.check == "caller_is":
             allowed = all(str(i) == caller[0] for i in ids)
         elif rule.check == "in_own_list":
-            listed = self.target._request(*rule.source.split(" ", 1), headers)
+            source = rule.source.split(" ", 1)
+            if len(source) != 2:
+                raise refuse  # a source the guard cannot run denies the request; it is never a crash
+            listed = self.target._request(source[0], source[1], headers)
             own = {str(v) for v in dig(listed.data, rule.result)} if listed.ok else set()
             allowed = all(str(i) in own for i in ids)
         else:
@@ -281,9 +284,14 @@ class Guard:
             raise refuse
 
     def _owner(self, rule: Rule, object_id) -> str | None:
-        method, template = rule.source.split(" ", 1)
-        parameter = re.search(r"\{\+?([^}]*)\}", template)[1]
-        reply = self.target.send(self.target.lookup["name"], method, fill_path(template, {parameter: object_id})) \
+        source = rule.source.split(" ", 1)
+        if len(source) != 2:
+            return None  # cannot look the owner up, so no match: the request is denied, not crashed
+        method, template = source
+        parameter = re.search(r"\{\+?([^}]*)\}", template)
+        if parameter is None:
+            return None
+        reply = self.target.send(self.target.lookup["name"], method, fill_path(template, {parameter[1]: object_id})) \
             if self.target.lookup else None
         owners = dig(reply.data, rule.result) if reply and reply.ok else []
         return str(owners[0]) if len(owners) == 1 and is_id(owners[0]) else None
