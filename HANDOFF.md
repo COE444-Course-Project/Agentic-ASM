@@ -1,6 +1,6 @@
 # Multi-version API security: what this branch is
 
-Branch `m0-matcher`, December 2026. The first part is for people. The part called "For your Claude agent" has the exact
+Branch `dynamic-agents`, December 2026. The first part is for people. The part called "For your Claude agent" has the exact
 details an agent needs to continue the work.
 
 ## The short version
@@ -144,14 +144,14 @@ code is fixed, and tells the team when an old fix stops working.
 
 ## Try it
 
-You need Python 3.11 or newer. The code is on GitHub, on the branch `m0-matcher`. The zip holds this guide and the trained
+You need Python 3.11 or newer. The code is on GitHub, on the branch `dynamic-agents`. The zip holds this guide and the trained
 model (`text-model/`), which is too large for git and has to be copied in by hand.
 
 Put the unzipped `m0-matcher-handoff` folder next to your copy of the project. Then, inside the project:
 
 ```bash
 git fetch origin
-git switch m0-matcher
+git switch dynamic-agents
 git pull
 cp -R ../m0-matcher-handoff/text-model research/models/m1/text-model
 python3 -m venv .venv
