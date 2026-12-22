@@ -12,11 +12,14 @@ import tempfile
 import time
 
 from fastapi.testclient import TestClient
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so the project folders can be imported
 
 from core import state_store as store
 from core.lab_checks import assess, discover, probe
 from lab.app import Settings, create_app
-from orchestrator import run_defender_round
+from core.orchestrator import run_defender_round
 
 
 def evaluate(collections=32, growth_seconds=.05, timeout=10, seed=444) -> dict:

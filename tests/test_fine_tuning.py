@@ -11,9 +11,9 @@ from evolve.matching.learned import LearnedMatcher
 from evolve.resources import build_resources
 from evolve.spec_index import index_spec
 from evolve.version_diff import added_operations
-from ml.fine_tune import groups, hold_out
-from ml.train_matcher import fit, provider_interval, rules_find
-from ml.weak_labels import weak_examples
+from research.ml.fine_tune import groups, hold_out
+from research.ml.train_matcher import fit, provider_interval, rules_find
+from research.ml.weak_labels import weak_examples
 from tests.m0_fixtures import ORDERS_V1, ORDERS_V2, FakeEncoder
 from tests.test_ml_training import shop
 

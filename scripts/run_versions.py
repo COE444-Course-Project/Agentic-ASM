@@ -1,9 +1,9 @@
 """Follow an API through its versions: find new endpoints, attack them, repair them with the guard, re-check old repairs.
 
-  python run_versions.py                                   # the practice shop, versions 1 to 5
-  python run_versions.py --matcher trained                 # the same with the trained model, to compare
-  python run_versions.py --fixture devlab/vampi.json --url http://localhost:5002
-  python run_versions.py --serve 9000                      # afterwards, keep the repaired practice shop running
+  python scripts/run_versions.py                                   # the practice shop, versions 1 to 5
+  python scripts/run_versions.py --matcher trained                 # the same with the trained model, to compare
+  python scripts/run_versions.py --fixture research/devlab/vampi.json --url http://localhost:5002
+  python scripts/run_versions.py --serve 9000                      # afterwards, keep the repaired practice shop running
 
 Only run it against an API you are allowed to attack: it reads, changes and resets data there.
 """
@@ -19,6 +19,9 @@ from pathlib import Path
 import subprocess
 
 import httpx
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so the project folders can be imported
 
 from evolve.guard import Guard
 from evolve.matching.hybrid import RulesThen
@@ -27,12 +30,12 @@ from evolve.spec_index import SpecError
 from evolve.target import Target, TargetError
 from evolve.version_loop import VersionLoop, VersionResult
 
-ROOT = Path(__file__).resolve().parent
-PRACTICE = ROOT / "devlab" / "fixture.json"
+ROOT = Path(__file__).resolve().parent.parent
+PRACTICE = ROOT / "research" / "devlab" / "fixture.json"
 
 
 def practice_targets(log):
-    from devlab.app import LATEST, create_app
+    from research.devlab.app import LATEST, create_app
     for version in range(1, LATEST + 1):
         client = httpx.Client(transport=httpx.WSGITransport(create_app(version)), base_url="http://practice-shop")
         yield Target(json.loads(PRACTICE.read_text()), client, log)
@@ -112,7 +115,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--matcher", choices=("none", "rules", "trained"), default="rules",
                         help="trained adds our text model. It is experimental: it has not been tested on links checked by people")
-    parser.add_argument("--fixture", type=Path, help="who can sign in to your API, and how. See devlab/fixture.json")
+    parser.add_argument("--fixture", type=Path, help="who can sign in to your API, and how. See research/devlab/fixture.json")
     parser.add_argument("--url", action="append", default=[], help="one address per version, oldest first")
     parser.add_argument("--serve", type=int, metavar="PORT", help="keep the guard running in front of the last version")
     parser.add_argument("--output", type=Path)

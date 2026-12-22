@@ -8,4 +8,4 @@ reports/
 venv/
 lab-state/
 lab-policy/
-models/*/text-model/
+text-model/

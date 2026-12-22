@@ -10,7 +10,7 @@ Recorded 2026-12-22. The final comparison on hand-labelled pairs has **not** bee
 ## Usable version pairs
 
 ```
-.venv/bin/python -m evaluation.gold count --corpus ../openapi-directory
+.venv/bin/python -m research.evaluation.gold count --corpus ../openapi-directory
 ```
 
 ```json
@@ -41,13 +41,13 @@ The choice is open and must be made before anyone labels.
 ## Training
 
 ```
-.venv/bin/python -m ml.train_matcher --corpus ../openapi-directory \
+.venv/bin/python -m research.ml.train_matcher --corpus ../openapi-directory \
   --corpus-commit f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49 \
-  --encoder-revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 --output models/m0
+  --encoder-revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 --output research/models/m0
 ```
 
 Average precision on 69 validation providers (109 APIs) the model never saw. Full report:
-`models/m0/training-report.json`.
+`research/models/m0/training-report.json`.
 
 | Scorer | Links the rules would miss (1,502) | All links |
 |---|---|---|
@@ -86,14 +86,14 @@ Written on 2026-12-22 before the fine-tuned model was scored on any validation p
 
 ## Fine-tuning result
 
-Scored once on the 69 validation providers. **Both conditions are met, so the fine-tuned model is kept** (`models/m1`).
+Scored once on the 69 validation providers. **Both conditions are met, so the fine-tuned model is kept** (`research/models/m1`).
 
 | Links the rules would miss | Fine-tuned matcher | Untrained sum | Difference (95% interval) |
 |---|---|---|---|
 | All (1,502) | 0.741 | 0.618 | +0.123 (0.094 to 0.154) |
 | Without made-up abbreviations (707) | 0.669 | 0.569 | +0.100 (0.050 to 0.155) |
 
-The earlier trained matcher (`models/m0`) scored 0.660 on the same links.
+The earlier trained matcher (`research/models/m0`) scored 0.660 on the same links.
 
 - This shows that training helps on automatically labelled links. It does not show that the matcher beats the rules on
   real new endpoints. Only the hand-labelled gate can show that, and it has not been run.
@@ -105,7 +105,7 @@ The text model is 87 MB, so git does not hold it. This rebuilds it in about 7 mi
 hardware can differ slightly, so share the original file when results must match exactly:
 
 ```
-.venv/bin/python -m ml.train_matcher --fine-tune --corpus ../openapi-directory \
+.venv/bin/python -m research.ml.train_matcher --fine-tune --corpus ../openapi-directory \
   --corpus-commit f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49 \
-  --encoder-revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 --output models/m1
+  --encoder-revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 --output research/models/m1
 ```

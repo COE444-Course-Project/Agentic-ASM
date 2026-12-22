@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from evaluation import gold
-from evaluation.gold import LabelError, _cell, compare, read_labels, write_sample
-from evaluation.matcher_gate import BASELINES, BUDGET, METHOD, decide, evaluate, suggested_size
+from research.evaluation import gold
+from research.evaluation.gold import LabelError, _cell, compare, read_labels, write_sample
+from research.evaluation.matcher_gate import BASELINES, BUDGET, METHOD, decide, evaluate, suggested_size
 from evolve.matching.embedding import EmbeddingMatcher
 from evolve.matching.hybrid import RulesThen
 from evolve.matching.rules import RuleMatcher
@@ -113,7 +113,7 @@ class GoldTests(unittest.TestCase):
 
     def test_labels_that_no_longer_fit_the_code_are_refused(self):
         labels = self.label("a.csv", "order")
-        with patch("evaluation.matcher_gate.added_operations", return_value=[]), self.assertRaises(ValueError):
+        with patch("research.evaluation.matcher_gate.added_operations", return_value=[]), self.assertRaises(ValueError):
             evaluate(self.root, self.gold, labels, {"rules": RuleMatcher()})
 
     def test_agreement(self):
@@ -171,7 +171,7 @@ class IndependenceTests(unittest.TestCase):
                 names = ([a.name for a in node.names] if isinstance(node, ast.Import)
                          else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
                 for name in names:
-                    self.assertNotIn(name.split(".")[0], {"evaluation", "ml"}, f"{path} imports {name}")
+                    self.assertNotIn(name.split(".")[0], {"research"}, f"{path} imports {name}")
 
 
 if __name__ == "__main__":

@@ -11,8 +11,8 @@ from core import state_store as store
 from core.lab_checks import assess, probe
 from core.lab_policy import read_policy, write_policy
 from lab.app import Settings, create_app
-from orchestrator import run_defender_round
-from run_harness import evaluate
+from core.orchestrator import run_defender_round
+from scripts.run_harness import evaluate
 
 
 class LabDefenderTests(unittest.TestCase):

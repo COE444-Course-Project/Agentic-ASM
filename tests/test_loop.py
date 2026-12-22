@@ -9,7 +9,7 @@ from core import state_store as store
 from core.lab_policy import read_policy
 from core.metrics import write_loop_report
 from lab.app import Settings, create_app
-from orchestrator import run_closed_loop
+from core.orchestrator import run_closed_loop
 
 TARGET = "http://testserver"
 

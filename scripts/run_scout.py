@@ -1,6 +1,10 @@
 """Watch OpenAPI discovery without running VAmPI-specific attack modules."""
 import argparse
 import time
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so the project folders can be imported
 
 from agents import scout
 

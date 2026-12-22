@@ -7,8 +7,8 @@ import unittest
 from flask import Flask, jsonify, request
 import httpx
 
-from devlab.app import LATEST, create_app
-from devlab.truth import BROKEN, LOST_CHECK, SAFE_LOOKALIKES
+from research.devlab.app import LATEST, create_app
+from research.devlab.truth import BROKEN, LOST_CHECK, SAFE_LOOKALIKES
 from evolve.attack import Explorer, Judge
 from evolve.guard import Rule, Rules
 from evolve.matching.base import Match
@@ -17,7 +17,7 @@ from evolve.spec_index import index_spec
 from evolve.target import Target, TargetError
 from evolve.version_loop import VersionLoop
 
-FIXTURE = json.loads((Path(__file__).resolve().parent.parent / "devlab" / "fixture.json").read_text())
+FIXTURE = json.loads((Path(__file__).resolve().parent.parent / "research" / "devlab" / "fixture.json").read_text())
 
 
 def target(app, log=None, **changes):

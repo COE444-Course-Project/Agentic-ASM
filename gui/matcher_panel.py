@@ -13,11 +13,11 @@ from evolve.spec_index import SpecError, SpecIndex, index_spec, parse_spec
 from evolve.version_diff import added_operations
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL_DIR = ROOT / "models" / "m0"
-TUNED_DIR = ROOT / "models" / "m1"  # needs text-model/, which is too large for git; results/m0/README.md says how to make it
-GATE_RESULT = ROOT / "results" / "m0" / "gate.json"
+MODEL_DIR = ROOT / "research" / "models" / "m0"
+TUNED_DIR = ROOT / "research" / "models" / "m1"  # needs text-model/, which is too large for git; research/results/m0/README.md says how to make it
+GATE_RESULT = ROOT / "research" / "results" / "m0" / "gate.json"
 EARLIER = ("These links use the earlier trained model, because the better one is not on this computer. "
-           "results/m0/README.md says how to build it.")
+           "research/results/m0/README.md says how to build it.")
 RULES_ONLY = "The trained model is not available here, so these links come from rules only. "
 EXAMPLES = Path(__file__).resolve().parent / "examples"
 MAX_BYTES = 2_000_000

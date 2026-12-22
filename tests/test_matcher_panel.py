@@ -65,7 +65,7 @@ class MatcherPanelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(matcher_panel, "TUNED_DIR", Path(folder)):
             (Path(folder) / "text-model").mkdir()
             (Path(folder) / "text-model" / "model.safetensors").write_bytes(b"other weights")
-            (Path(folder) / "model.json").write_text((matcher_panel.ROOT / "models/m1/model.json").read_text())
+            (Path(folder) / "model.json").write_text((matcher_panel.ROOT / "research/models/m1/model.json").read_text())
             result = self.compare().get_json()
         self.assertIn("rules only", result["note"])
 

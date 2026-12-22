@@ -10,9 +10,9 @@ from evolve.matching.features import FEATURES, CachedEncoder
 from evolve.names import is_identifier
 from evolve.resources import build_resources
 from evolve.spec_index import index_spec
-from ml.corpus import SpecRef, assign_splits, comparable, find_specs, is_excluded, versions_by_api
-from ml.train_matcher import collect, fit, one_sided
-from ml.weak_labels import weak_examples
+from research.ml.corpus import SpecRef, assign_splits, comparable, find_specs, is_excluded, versions_by_api
+from research.ml.train_matcher import collect, fit, one_sided
+from research.ml.weak_labels import weak_examples
 from tests.m0_fixtures import FakeEncoder
 
 

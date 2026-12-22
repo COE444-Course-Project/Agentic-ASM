@@ -2,8 +2,8 @@ import ast
 from pathlib import Path
 import unittest
 
-from devlab.app import LATEST, create_app, openapi
-from devlab.truth import BROKEN, LOST_CHECK, SAFE_LOOKALIKES
+from research.devlab.app import LATEST, create_app, openapi
+from research.devlab.truth import BROKEN, LOST_CHECK, SAFE_LOOKALIKES
 from evolve.spec_index import index_spec
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,7 +52,7 @@ class DevLabTests(unittest.TestCase):
                 names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
                     [node.module or ""] if isinstance(node, ast.ImportFrom) else []
                 for name in names:
-                    self.assertNotIn(name.split(".")[0], {"devlab", "evaluation", "ml"}, path)
+                    self.assertNotIn(name.split(".")[0], {"research"}, path)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from flask import abort, jsonify, request
 import httpx
 
-from devlab.app import create_app
+from research.devlab.app import create_app
 from evolve.guard import Rules
 from evolve.matching.base import Match
 from evolve.target import Target, TargetError
@@ -18,7 +18,7 @@ from evolve.version_loop import VersionLoop
 from tests.small_apis import ADMIN, NUMBER, TEXT, Api, ask, caller, orders
 
 
-FIXTURE = json.loads((Path(__file__).resolve().parent.parent / "devlab" / "fixture.json").read_text())
+FIXTURE = json.loads((Path(__file__).resolve().parent.parent / "research" / "devlab" / "fixture.json").read_text())
 
 
 class LoopCase(unittest.TestCase):
@@ -287,7 +287,7 @@ class HarmlessRepairTests(LoopCase):
         self.assertEqual(len(Rules(self.rules).read()), 2)
 
     def test_staff_can_still_read_after_a_repair(self):
-        fixture = json.loads((Path(__file__).resolve().parent.parent / "devlab" / "fixture.json").read_text())
+        fixture = json.loads((Path(__file__).resolve().parent.parent / "research" / "devlab" / "fixture.json").read_text())
         target = Target(fixture, httpx.Client(transport=httpx.WSGITransport(create_app(1)), base_url="http://shop"))
         loop = self.loop()
         loop.version(target)
@@ -371,14 +371,14 @@ class RecordTests(LoopCase):
         self.assertIn("Sam", text)
 
     def test_run_is_saved_where_git_is_missing(self):
-        import run_versions
+        from scripts import run_versions
         with tempfile.TemporaryDirectory() as root, patch.object(subprocess, "run", side_effect=FileNotFoundError("git")):
             run_versions.run(run_versions.practice_targets, "none", Path(root) / "run", lambda text: None)
             self.assertEqual(json.loads((Path(root) / "run" / "summary.json").read_text())["code_commit"], "")
 
     def test_dashboard_explains_a_failed_run(self):
         from gui import server
-        with patch("run_versions.run", side_effect=TargetError("the shop did not answer")):
+        with patch("scripts.run_versions.run", side_effect=TargetError("the shop did not answer")):
             reply = server.app.test_client().post("/api/versions", json={"matcher": "none"})
         self.assertEqual((reply.status_code, reply.get_json()["error"]), (500, "The run stopped: the shop did not answer"))
 

@@ -1,7 +1,7 @@
 """Decide whether the learned matcher earns its place.
 
-  python -m evaluation.matcher_gate --corpus DIR --gold gold/final --labels gold/final/agreed.csv \\
-      --model models/m1/model.json --output reports/m0-gate.json
+  python -m research.evaluation.matcher_gate --corpus DIR --gold gold/final --labels gold/final/agreed.csv \\
+      --model research/models/m1/model.json --output reports/m0-gate.json
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import random
 
-from evaluation.gold import known_resources, read_labels
+from research.evaluation.gold import known_resources, read_labels
 from evolve.matching.base import Matcher
 from evolve.matching.embedding import EmbeddingMatcher, SentenceEncoder
 from evolve.matching.hybrid import RulesThen

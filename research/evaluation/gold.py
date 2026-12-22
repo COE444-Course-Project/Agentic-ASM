@@ -1,9 +1,9 @@
 """Sample version pairs for hand labelling, check the sheets and measure agreement.
 
-  python -m evaluation.gold count --corpus DIR
-  python -m evaluation.gold sample --corpus DIR --output gold/pilot --count 10
-  python -m evaluation.gold sample --corpus DIR --output gold/final --count N --exclude gold/pilot
-  python -m evaluation.gold compare gold/pilot annotator-a.csv annotator-b.csv
+  python -m research.evaluation.gold count --corpus DIR
+  python -m research.evaluation.gold sample --corpus DIR --output gold/pilot --count 10
+  python -m research.evaluation.gold sample --corpus DIR --output gold/final --count N --exclude gold/pilot
+  python -m research.evaluation.gold compare gold/pilot annotator-a.csv annotator-b.csv
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import random
 from evolve.resources import build_resources
 from evolve.spec_index import SpecError, SpecIndex, index_spec, load_spec
 from evolve.version_diff import added_operations
-from ml.corpus import assign_splits, comparable, excluded_names, find_specs, is_excluded, versions_by_api
+from research.ml.corpus import assign_splits, comparable, excluded_names, find_specs, is_excluded, versions_by_api
 
 MAX_ADDED = 40  # every new operation is labelled, so a pair must stay small enough to finish
 MIN_RESOURCES = 4  # more than the gate's budget of 3; below that every matcher may propose everything

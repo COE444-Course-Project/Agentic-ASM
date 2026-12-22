@@ -1,6 +1,6 @@
 """Train the first learned matcher on weak labels.
 
-  python -m ml.train_matcher --corpus DIR --corpus-commit SHA --encoder-revision SHA --output models/m0
+  python -m research.ml.train_matcher --corpus DIR --corpus-commit SHA --encoder-revision SHA --output research/models/m0
 """
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from evolve.matching.features import (FEATURES, TUNED_FEATURES, CachedEncoder, f
 from evolve.matching.rules import RuleMatcher
 from evolve.resources import build_resources
 from evolve.spec_index import SpecError, index_spec, load_spec
-from ml.corpus import assign_splits, excluded_names, find_specs, is_excluded, versions_by_api
-from ml.fine_tune import hold_out, tune
-from ml.weak_labels import Example, weak_examples
+from research.ml.corpus import assign_splits, excluded_names, find_specs, is_excluded, versions_by_api
+from research.ml.fine_tune import hold_out, tune
+from research.ml.weak_labels import Example, weak_examples
 
 PROVIDER_LIMIT = 2000
 EPOCHS, RATE = 3, 3e-5  # chosen on held-out training providers

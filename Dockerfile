@@ -17,5 +17,5 @@ EXPOSE 8765
 
 # Default to the live dashboard, reachable at http://localhost:8765 once
 # docker-compose.yml publishes this port. Run the CLI instead with:
-#   docker compose run agent python3 run_attacker.py --target http://vampi-vulnerable:5000
+#   docker compose run agent python3 scripts/run_attacker.py --target http://vampi-vulnerable:5000
 CMD ["python3", "gui/server.py", "--host", "0.0.0.0", "--port", "8765"]

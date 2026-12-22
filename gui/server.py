@@ -30,7 +30,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import orchestrator  # noqa: E402
+from core import orchestrator  # noqa: E402
 from agents.lab_operator import run_llm_sample  # noqa: E402
 from core.vampi_setup import prepare_vampi
 from core import state_store as store  # noqa: E402
@@ -39,14 +39,14 @@ from core.metrics import write_loop_report  # noqa: E402
 from gui import matcher_panel  # noqa: E402
 from evolve.spec_index import SpecError  # noqa: E402
 from evolve.target import TargetError  # noqa: E402
-import run_versions  # noqa: E402
+from scripts import run_versions  # noqa: E402
 
 MAX_LLM_SAMPLE = 50  # a hard ceiling on the dashboard's "LLM-sampled checks" field -- see run_dashboard_round
 LOOP_LIMITS = {"rounds": (1, 20), "grow_per_round": (0, 50), "drift": (0, 20), "llm_sample": (0, MAX_LLM_SAMPLE)}
 
 app = Flask(__name__, static_folder=None)
 
-# Same env vars run_attacker.py reads. Native default hits VAmPI's
+# Same env vars scripts/run_attacker.py reads. Native default hits VAmPI's
 # port-mapped localhost URL; the dockerized compose setup overrides these
 # to the in-network service name (e.g. http://vampi-vulnerable:5000) so the
 # page's default fields are correct without editing this file.

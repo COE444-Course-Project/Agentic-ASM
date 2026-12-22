@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from core import state_store as store
-from orchestrator import run_defender_round
+from core.orchestrator import run_defender_round
 
 
 class DefenderDraftTests(unittest.TestCase):

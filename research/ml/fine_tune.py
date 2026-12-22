@@ -9,8 +9,8 @@ import hashlib
 import random
 
 from evolve.matching.features import link_text, resource_text
-from ml.corpus import AZURE
-from ml.weak_labels import Example
+from research.ml.corpus import AZURE
+from research.ml.weak_labels import Example
 
 HELD_OUT = 20  # percent of training providers
 MAX_TOKENS = 96

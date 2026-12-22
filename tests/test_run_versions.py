@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from gui import matcher_panel, server
-import run_versions
+from scripts import run_versions
 from tests.m0_fixtures import FakeEncoder
 
 

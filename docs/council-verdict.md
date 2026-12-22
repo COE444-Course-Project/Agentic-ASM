@@ -51,7 +51,7 @@ data, and what catches it?*
 | The guide said the Matcher helps the repair | Corrected: no repair was different with it |
 | `ordNum` could come from our own training names | Stated in the guide |
 | Repairs were tested only with the original attack | A new test sends more than 200 other requests at accepted repairs. None got private data |
-| The VAmPI results were only described in text | Saved in `results/version-loop/` |
+| The VAmPI results were only described in text | Saved in `research/results/version-loop/` |
 | No literature search | Done as a first pass: `docs/related-work.md`. It also found a possible set of real targets |
 
 **Still open:** a real API with several versions, a comparison with another tool, the hand-labelled test, a full literature

@@ -53,10 +53,10 @@ people, and that test has not been done. Turn it on with `--matcher trained`.
 
 | Part | What it is | Where |
 |---|---|---|
-| M0 | The Matcher: simple rules, plus a model we trained | `evolve/matching/`, `ml/`, `models/m1/` |
-| M1 | A practice shop API with 5 versions | `devlab/` |
+| M0 | The Matcher: simple rules, plus a model we trained | `evolve/matching/`, `research/ml/`, `research/models/m1/` |
+| M1 | A practice shop API with 5 versions | `research/devlab/` |
 | M2 | The guard and its rules | `evolve/guard.py` |
-| Loop | Joins them: find, attack, repair, check, repeat | `evolve/version_loop.py`, `run_versions.py` |
+| Loop | Joins them: find, attack, repair, check, repeat | `evolve/version_loop.py`, `scripts/run_versions.py` |
 | Dashboard | Two new tabs, **Matcher** and **Version loop** | `gui/` |
 
 The original course system (`agents/`, `core/`, `lab/`, `orchestrator.py`) is unchanged and still works. It is a separate
@@ -64,7 +64,7 @@ system: the VAmPI results in the README (8 of 8) belong to it, not to this branc
 
 ## Results
 
-The saved runs are in `results/version-loop/`.
+The saved runs are in `research/results/version-loop/`.
 
 **Practice shop.** Versions 1 to 4 add 10 planted flaws. Version 5 adds no endpoints. It renames a field that our repairs depend
 on, and one old endpoint loses its check without any sign of it in the API file.
@@ -144,18 +144,19 @@ code is fixed, and tells the team when an old fix stops working.
 
 ## Try it
 
-You need Python 3.11 or newer. The zip holds this guide, the branch (`m0-matcher.bundle`) and the trained model
-(`text-model/`). The model is too large for git, so it always has to be copied in by hand.
+You need Python 3.11 or newer. The code is on GitHub, on the branch `m0-matcher`. The zip holds this guide and the trained
+model (`text-model/`), which is too large for git and has to be copied in by hand.
 
 Put the unzipped `m0-matcher-handoff` folder next to your copy of the project. Then, inside the project:
 
 ```bash
-git fetch ../m0-matcher-handoff/m0-matcher.bundle m0-matcher:m0-matcher
+git fetch origin
 git switch m0-matcher
-cp -R ../m0-matcher-handoff/text-model models/m1/text-model
+git pull
+cp -R ../m0-matcher-handoff/text-model research/models/m1/text-model
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt -r requirements-ml.txt
-.venv/bin/python run_versions.py
+.venv/bin/python scripts/run_versions.py
 ```
 
 On Windows, use `.venv\Scripts\python` and `.venv\Scripts\pip`, and copy the folder in Explorer.
@@ -163,7 +164,7 @@ On Windows, use `.venv\Scripts\python` and `.venv\Scripts\pip`, and copy the fol
 The last command runs all five versions in a few seconds. To add the trained model:
 
 ```bash
-.venv/bin/python run_versions.py --matcher trained
+.venv/bin/python scripts/run_versions.py --matcher trained
 ```
 
 For the dashboard, start it, open http://localhost:8765, choose the **Version loop** tab and press **Run 5 versions**:
@@ -179,17 +180,19 @@ Without the `text-model` folder everything still runs. It uses the simple rules 
 # For your Claude agent
 
 Read this part, then `docs/superpowers/specs/2026-12-22-multi-version-matcher-design.md` (the approved design) and
-`results/m0/README.md` (all Matcher measurements and how to rebuild the model).
+`research/results/m0/README.md` (all Matcher measurements and how to rebuild the model).
 
 ## Rules for working on this branch
 
 - Do not edit the course system (`agents/`, `core/`, `lab/`, `orchestrator.py`). Everything new sits beside it.
-- `evolve/` must never import `devlab/`, `evaluation/` or `ml/`. A test checks this. Only tests may read
-  `devlab/truth.py`, because it holds the answers.
+- The README's "Project layout" section says what each folder is for. Notes written before the files were sorted into folders
+  (`docs/superpowers/`, `docs/design/`, `runs/`) still use the old paths, such as `devlab/` for `research/devlab/`.
+- `evolve/` must never import `research/devlab/`, `research/evaluation/` or `research/ml/`. A test checks this. Only tests may read
+  `research/devlab/truth.py`, because it holds the answers.
 - Never tune the practice shop so that the Matcher looks better, and never use its results as paper evidence.
 - Do not choose model settings on the 69 validation providers. They have already been scored.
 - Never report an endpoint as safe unless an attack on it was really refused.
-- `models/m1` has not passed the hand-labelled gate in section 4 of the design. Do not make it the default before it does.
+- `research/models/m1` has not passed the hand-labelled gate in section 4 of the design. Do not make it the default before it does.
 - Every finding records what triggered it. `matcher` means the plain two-user check could not have built that request.
 - Run the system only against APIs you are allowed to attack. It changes data and resets it.
 
@@ -237,10 +240,10 @@ On reads, staff who could already open everyone's objects keep that access (`Rul
 | `evolve/matching/` | `rules.py`, `embedding.py`, `learned.py`, `hybrid.py` (rules first, then the model) |
 | `evolve/target.py` | One running API: sign-in, requests, reset, request log |
 | `evolve/attack.py`, `repair.py`, `guard.py`, `version_loop.py` | Attack and verdict, repair, guard, loop |
-| `run_versions.py` | Command line, saved runs, summary |
-| `devlab/` | Practice shop, its fixture and answers, and `vampi.json`, the fixture for VAmPI |
-| `ml/` | Weak labels, fine-tuning, training. Needed only to rebuild the model |
-| `evaluation/` | Tools for the hand-labelled test, which has not been run |
+| `scripts/run_versions.py` | Command line, saved runs, summary |
+| `research/devlab/` | Practice shop, its fixture and answers, and `vampi.json`, the fixture for VAmPI |
+| `research/ml/` | Weak labels, fine-tuning, training. Needed only to rebuild the model |
+| `research/evaluation/` | Tools for the hand-labelled test, which has not been run |
 | `gui/server.py`, `gui/matcher_panel.py`, `gui/static/index.html` | `/api/matcher` and `/api/versions`, and their tabs |
 
 ## Commands
@@ -248,8 +251,8 @@ On reads, staff who could already open everyone's objects keep that access (`Rul
 ```bash
 .venv/bin/pip install -r lab/requirements.txt   # only the tests of the course lab need this
 .venv/bin/python -m unittest discover -s tests
-.venv/bin/python run_versions.py --matcher trained   # default: rules
-.venv/bin/python run_versions.py --serve 9000
+.venv/bin/python scripts/run_versions.py --matcher trained   # default: rules
+.venv/bin/python scripts/run_versions.py --serve 9000
 ```
 
 `--matcher` takes `none`, `rules` or `trained`. `--serve` keeps the guard running in front of the last version, so you can
@@ -259,12 +262,12 @@ attack it by hand. Each run saves `summary.json`, `SUMMARY.md`, `rules.json` and
 VAmPI, with the two containers from `docker-compose.yml` running (5001 is the secure copy, 5002 the vulnerable one):
 
 ```bash
-.venv/bin/python run_versions.py --fixture devlab/vampi.json --url http://localhost:5002
+.venv/bin/python scripts/run_versions.py --fixture research/devlab/vampi.json --url http://localhost:5002
 ```
 
 ## Adding another API
 
-Write a fixture like `devlab/fixture.json`, then pass one `--url` per version, oldest first. No code is needed.
+Write a fixture like `research/devlab/fixture.json`, then pass one `--url` per version, oldest first. No code is needed.
 
 | Key | Meaning |
 |---|---|
@@ -279,7 +282,7 @@ Write a fixture like `devlab/fixture.json`, then pass one `--url` per version, o
 
 ## The trained model
 
-`models/m1/model.json` is a logistic regression over 15 signals. One of them comes from `models/m1/text-model/`, a
+`research/models/m1/model.json` is a logistic regression over 15 signals. One of them comes from `research/models/m1/text-model/`, a
 fine-tuned `all-MiniLM-L6-v2` (87 MB, not in git). `model.json` stores one hash over its weights, vocabulary and settings.
 If any of those files is different, the model is refused and the simple rules are used.
 

@@ -5,7 +5,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_ollama import ChatOllama
 from langgraph.prebuilt import create_react_agent
 
-TOOL = Path(__file__).resolve().parent / "tools" / "http_server.py"
+TOOL = Path(__file__).resolve().parent.parent / "tools" / "http_server.py"
 
 async def main():
     client = MultiServerMCPClient({

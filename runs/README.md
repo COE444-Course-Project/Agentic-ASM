@@ -14,13 +14,13 @@ runs; these are not necessarily fresh-baseline experiments.
 Record another run from the repository root:
 
 ```bash
-.venv/bin/python run_live.py --target http://localhost:8000 \
+.venv/bin/python scripts/run_live.py --target http://localhost:8000 \
   --observe-seconds 25 --apply --policy-file lab-policy/policy.json
 ```
 
 This performs a single sequence and leaves the target's growth timer unchanged. For repeated rounds:
 
 ```bash
-.venv/bin/python run_loop.py --rounds 5 --grow 5 --drift 1 --seed 444
+.venv/bin/python scripts/run_loop.py --rounds 5 --grow 5 --drift 1 --seed 444
 ```
 See the main README for Docker startup, individual agent commands, and metrics.

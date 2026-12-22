@@ -8,12 +8,12 @@ import unittest
 import httpx
 from werkzeug.serving import make_server
 
-from devlab.app import create_app, openapi
+from research.devlab.app import create_app, openapi
 from evolve.guard import Guard, Rule, Rules
 from evolve.spec_index import index_spec
 from evolve.target import Target, TargetError, dig
 
-FIXTURE = json.loads((Path(__file__).resolve().parent.parent / "devlab" / "fixture.json").read_text())
+FIXTURE = json.loads((Path(__file__).resolve().parent.parent / "research" / "devlab" / "fixture.json").read_text())
 ORDER = Rule("GET /orders/{orderId}", "owner_in_reply", field="customer")
 OWNER = {"check": "owner_of", "source": "GET /orders/{orderId}", "result": "customer"}
 RULES = [ORDER,

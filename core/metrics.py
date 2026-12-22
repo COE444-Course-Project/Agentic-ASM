@@ -96,5 +96,5 @@ def write_loop_report(folder, result: dict) -> None:
               "rollback of verified patches, used to show the loop catches and re-repairs regressions.", "",
               "Scope: supported B1–B7/V1 authorization scenarios with fixed Alice/Bob/admin identities and predefined "
               "policy repairs. This is not general vulnerability discovery or source-code patch generation, and live "
-              "runs do not read private ground truth (no precision/recall claimed here; see `run_harness.py`).", ""]
+              "runs do not read private ground truth (no precision/recall claimed here; see `scripts/run_harness.py`).", ""]
     (folder / "SUMMARY.md").write_text("\n".join(lines))
