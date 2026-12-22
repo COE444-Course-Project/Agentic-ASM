@@ -54,12 +54,16 @@ class SpecIndex:
 
 def load_spec(path: Path) -> dict:
     raw = Path(path).read_text(encoding="utf-8", errors="replace")
+    return parse_spec(raw, is_json=str(path).endswith(".json"), label=str(path))
+
+
+def parse_spec(raw: str, is_json: bool, label: str = "document") -> dict:
     try:
-        if str(path).endswith(".json"):
+        if is_json:
             return json.loads(raw)
         return yaml.load(raw, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     except (ValueError, yaml.YAMLError, RecursionError) as exc:
-        raise SpecError(f"{path}: cannot parse ({type(exc).__name__})") from exc
+        raise SpecError(f"{label}: cannot parse ({type(exc).__name__})") from exc
 
 
 def _dict(value) -> dict:

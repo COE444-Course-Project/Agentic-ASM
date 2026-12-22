@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from evolve.matching.features import FEATURES, CachedEncoder
+from evolve.names import is_identifier
 from evolve.resources import build_resources
 from evolve.spec_index import index_spec
 from ml.corpus import SpecRef, assign_splits, comparable, find_specs, is_excluded, versions_by_api
@@ -48,6 +49,12 @@ class TrainingDataTests(unittest.TestCase):
         hidden = [e for e in self.examples() if e.kind == "hidden_name" and e.label]
         self.assertTrue(hidden)
         self.assertFalse([e.field.name for e in hidden if e.resource.id in e.field.name.lower()])
+
+    def test_links_do_not_always_look_like_identifiers(self):
+        # Otherwise the model learns "no id word, no link" and misses fields such as parentOrder or ordNum.
+        for kind in ("embedded_object", "hidden_name"):
+            looks = {is_identifier(e.field.name) for e in self.examples() if e.kind == kind and e.label}
+            self.assertEqual(looks, {True, False}, kind)
 
     def test_known_links_are_never_negative(self):
         for e in self.examples():

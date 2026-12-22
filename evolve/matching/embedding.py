@@ -10,9 +10,10 @@ VERSION = "embedding-1"
 class SentenceEncoder:
     """all-MiniLM-L6-v2 at a fixed revision. Imported lazily so rules need no ML packages."""
 
-    def __init__(self, revision: str, name: str = "sentence-transformers/all-MiniLM-L6-v2"):
+    def __init__(self, revision: str, name: str = "sentence-transformers/all-MiniLM-L6-v2",
+                 local_only: bool = False):
         from sentence_transformers import SentenceTransformer
-        self.model = SentenceTransformer(name, revision=revision)
+        self.model = SentenceTransformer(name, revision=revision, local_files_only=local_only)
 
     def encode(self, texts: list[str]) -> list[list[float]]:
         return self.model.encode(texts, normalize_embeddings=True, show_progress_bar=False).tolist()

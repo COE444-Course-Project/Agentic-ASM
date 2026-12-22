@@ -1,0 +1,96 @@
+"""Data for the dashboard's Matcher tab: which known data do an API version's new endpoints reach?"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import threading
+
+from evolve.matching.learned import LearnedMatcher
+from evolve.matching.rules import RuleMatcher
+from evolve.resources import build_resources
+from evolve.spec_index import SpecError, SpecIndex, index_spec, parse_spec
+from evolve.version_diff import added_operations
+
+ROOT = Path(__file__).resolve().parent.parent
+MODEL_DIR = ROOT / "models" / "m0"
+GATE_RESULT = ROOT / "results" / "m0" / "gate.json"
+EXAMPLES = Path(__file__).resolve().parent / "examples"
+MAX_BYTES = 2_000_000
+MAX_COMPARISONS = 100_000  # field and resource combinations; keeps one click to a few seconds
+
+_lock = threading.Lock()
+_loaded = {}
+
+
+class PanelError(ValueError):
+    pass
+
+
+def _encoder(revision: str):
+    """Load the text model once, from this machine only: a click must not start a download."""
+    with _lock:
+        if revision not in _loaded:
+            from evolve.matching.embedding import SentenceEncoder
+            _loaded[revision] = SentenceEncoder(revision, local_only=True)
+        return _loaded[revision]
+
+
+def _read(text, label: str) -> SpecIndex:
+    if not isinstance(text, str) or not text.strip():
+        raise PanelError(f"{label}: choose an OpenAPI file.")
+    if len(text) > MAX_BYTES:
+        raise PanelError(f"{label}: this file is too large. The limit is 2 MB.")
+    try:
+        return index_spec(parse_spec(text, is_json=text.lstrip().startswith("{")))
+    except SpecError:
+        raise PanelError(f"{label}: this is not an OpenAPI file the Matcher can read.") from None
+
+
+def _learned() -> tuple[LearnedMatcher | None, str | None]:
+    try:
+        model = json.loads((MODEL_DIR / "model.json").read_text())
+        return LearnedMatcher(model, _encoder(model["encoder_revision"])), None
+    except (ImportError, OSError, ValueError):
+        return None, ("The trained model is not available here, so these links come from rules only. "
+                      "Install requirements-ml.txt to turn it on.")
+
+
+def compare(old_text, new_text) -> dict:
+    old, new = _read(old_text, "Old version"), _read(new_text, "New version")
+    added, resources = added_operations(old, new), build_resources(old)
+    if sum(len(op.fields) for op in added) * len(resources) > MAX_COMPARISONS:
+        raise PanelError("These versions differ too much to compare here. Try two versions closer together.")
+    learned, note = _learned()
+    links: dict[tuple[str, str], dict] = {}
+    for name, matcher in (("rules", RuleMatcher()), ("model", learned)):
+        for m in matcher.match(added, resources) if matcher else ():
+            link = links.setdefault((m.operation, m.resource), {
+                "resource": m.resource, "via": m.via_field, "signal": m.signal, "by": [], "score": None})
+            link["by"].append(name)
+            if name == "model":
+                link["score"] = m.score
+    return {
+        "old": {"title": old.title, "version": old.version, "endpoints": len(old.operations)},
+        "new": {"title": new.title, "version": new.version, "endpoints": len(new.operations)},
+        "resources": [r.id for r in resources], "note": note,
+        "endpoints": [{"method": op.method, "path": op.path, "summary": op.summary,
+                       "matches": [link for (key, _), link in links.items() if key == op.key]} for op in added]}
+
+
+def example() -> dict:
+    texts = [(EXAMPLES / f"shop-v{n}.json").read_text(encoding="utf-8") for n in (1, 2)]
+    return {**compare(*texts), "example": True}
+
+
+def _json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def facts() -> dict:
+    """What is known about the trained model, read from the saved reports and never typed in here."""
+    report = _json(MODEL_DIR / "training-report.json") or {}
+    return {"model_score": report.get("validation_average_precision"),
+            "similarity_score": report.get("embedding_only_average_precision"), "gate": _json(GATE_RESULT)}

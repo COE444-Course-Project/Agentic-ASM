@@ -235,6 +235,14 @@ table.surface { width: 100%; border-collapse: collapse; }
 .surface td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); vertical-align: top; }
 .surface td.m { font-family: var(--mono); font-size: var(--text-sm); font-weight: 700; width: 90px; }
 .surface td.p { font-family: var(--mono); font-size: var(--text-sm); }
+.mt-lead { max-width: 70ch; color: var(--text-muted); }
+.mt-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); margin: var(--space-5) 0 var(--space-3); }
+.mt-form .field input { width: 300px; padding: 0 var(--space-2); line-height: 36px; font-size: var(--text-sm); }
+.mt-form input::file-selector-button { font: inherit; font-weight: 500; color: var(--accent-text); background: var(--fascia); border: 0;
+  border-radius: var(--radius-control); padding: 0 var(--space-3); margin-right: var(--space-2); line-height: 28px; cursor: pointer; }
+#mtResult, #mtFacts { margin-top: var(--space-6); }
+.mt-links { list-style: none; margin-top: var(--space-2); }
+.mt-links li { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; padding: var(--space-1) 0; overflow-wrap: anywhere; }
 .log { list-style: none; max-height: 420px; overflow-y: auto; }
 .log li { display: grid; grid-template-columns: 96px 96px 1fr; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .log .t { font-family: var(--mono); font-size: var(--text-sm); color: var(--text-muted); }
@@ -338,6 +346,8 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
 .tsub-line { display: block; }
 @media (max-width: 760px) {
   .actions .btn.primary { flex: 1 1 100%; }
+  .mt-form { flex-direction: column; align-items: stretch; }
+  .mt-form .field input { width: 100%; line-height: 40px; }
   .actions .btn:not(.primary) { padding: 0 var(--space-3); }
   .actions { gap: var(--space-2) var(--space-1); }
   .stage { justify-items: start; text-align: left; }
@@ -476,10 +486,25 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
     <div class="tabs" role="tablist" aria-label="Detail views">
       <button class="tab" role="tab" aria-selected="true" data-detail="findings">Findings<span class="count-chip" id="cFind"></span></button>
       <button class="tab" role="tab" aria-selected="false" data-detail="surface">Attack surface<span class="count-chip" id="cSurf"></span></button>
+      <button class="tab" role="tab" aria-selected="false" data-detail="matcher">Matcher</button>
       <button class="tab" role="tab" aria-selected="false" data-detail="log">Live log</button>
     </div>
     <div data-dpane="findings" id="findings"></div>
     <div data-dpane="surface" id="surface" hidden></div>
+    <div data-dpane="matcher" id="matcher" hidden>
+      <p class="mt-lead">When an API gets a new version, the Matcher finds the new endpoints and works out which existing data each one can reach. Those are the places where an old access rule may not have been carried over.</p>
+      <form class="mt-form" id="mtForm">
+        <div class="field"><label for="mtOld">Old version</label><input type="file" id="mtOld" accept=".json,.yaml,.yml"></div>
+        <div class="field"><label for="mtNew">New version</label><input type="file" id="mtNew" accept=".json,.yaml,.yml"></div>
+        <div class="actions">
+          <button class="btn primary" id="mtRun" type="submit">Compare versions</button>
+          <button class="btn" id="mtExample" type="button">Try the example</button>
+        </div>
+      </form>
+      <p class="lab-status" id="mtStatus" aria-live="polite">Choose two OpenAPI files of the same API (JSON or YAML, up to 2 MB each), or try the example.</p>
+      <div id="mtResult"></div>
+      <div class="fgroup" id="mtFacts" hidden><h3>How far to trust the model</h3><p class="mt-lead" id="mtFactsText"></p></div>
+    </div>
     <div data-dpane="log" hidden><ol class="log" id="log"></ol></div>
   </section>
 </div>
@@ -501,6 +526,8 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
       <p>Every collection is one of these shapes. All ask the same thing: can one user reach a resource that is not theirs?</p>
       <div id="guideTpl"></div>
       <p style="margin-top:12px">B1 to B7 map to OWASP API1:2023 Broken Object Level Authorization; V1 maps to API5:2023 Broken Function Level Authorization.</p></section>
+    <section><h3>The Matcher</h3>
+      <p>The Matcher tab compares two versions of one API. <b>Rules</b> link a new endpoint to existing data when the names or shared definitions line up. The <b>model</b> is trained on public API files and also catches less obvious names. It points at endpoints worth attacking and defending; it does not test them, and the loop does not use it yet.</p></section>
     <section><h3>LLM-sampled checks</h3>
       <p>Every collection is always checked with plain HTTP requests. Setting LLM-sampled checks above 0 also sends that many random collections to your local Ollama model, which decides and sends the request itself. It is graded from the real responses, never from the model's say-so. Results appear in Findings tagged "LLM".</p></section>
     <section><h3>Lab controls</h3>
@@ -964,6 +991,53 @@ function renderLog() {
     : `<li><span class="m muted">Nothing logged yet.</span></li>`;
   if (atBottom) el.scrollTop = el.scrollHeight;
 }
+
+/* ---------------- matcher ---------------- */
+const MT_WHERE = { path: "in the address", request: "in the request", response: "in the response", link: "as a documented link" };
+function mtStatus(text, err) { const el = $("#mtStatus"); el.textContent = text; el.classList.toggle("err", !!err); }
+function mtFoundBy(m) {
+  // A score, not a percentage: training was rebalanced, so it is not the chance of being right.
+  const score = m.score == null ? "" : `, score ${m.score.toFixed(2)}`;
+  return m.by.length === 2 ? `Rules and model${score}` : m.by[0] === "rules" ? "Rules" : `Model only${score}`;
+}
+function renderMatcher(d) {
+  const reach = d.endpoints.filter(e => e.matches.length), none = d.endpoints.filter(e => !e.matches.length);
+  const row = e => `<article class="finding"><div class="finding-head"><code>${esc(e.method)} ${esc(e.path)}</code><span class="fix">${esc(e.summary)}</span></div>
+    ${e.matches.length ? `<ul class="mt-links">${e.matches.map(m => `<li><span>Reaches <b>${esc(m.resource)}</b> data through <code>${esc(m.via)}</code> ${MT_WHERE[m.signal] || ""}</span><span class="kind-tag">${mtFoundBy(m)}</span></li>`).join("")}</ul>` : ""}</article>`;
+  const group = (title, list, note) => `<div class="fgroup"><h3>${title} <span class="muted">${list.length}</span></h3>${list.map(row).join("")}${note ? `<p class="muted">${note}</p>` : ""}</div>`;
+  const n = d.endpoints.length;
+  $("#mtResult").innerHTML = !n ? `<p class="muted">The new version adds no endpoints, so there is nothing to match.</p>`
+    : (reach.length ? group("Reaches existing data", reach) : "")
+    + (none.length ? group("No link found", none, "No link found does not prove there is none. These endpoints still need a normal check.") : "");
+  mtStatus(`${d.example ? "Made-up example. " : ""}${d.new.title || "Untitled API"}, version ${d.old.version || "?"} to ${d.new.version || "?"}: ${n} new endpoint${n === 1 ? "" : "s"}, ${reach.length} reach${reach.length === 1 ? "es" : ""} existing data.${d.note ? " " + d.note : ""}`);
+}
+async function mtCompare(load) {
+  const buttons = [$("#mtRun"), $("#mtExample")];
+  buttons.forEach(b => b.disabled = true);
+  try {
+    const body = await load();
+    mtStatus("Comparing. The first run takes a few seconds while the model loads.");
+    renderMatcher(await post("/api/matcher", body));
+  } catch (e) { $("#mtResult").innerHTML = ""; mtStatus(e.message, true); }
+  finally { buttons.forEach(b => b.disabled = false); }
+}
+async function mtFile(id, label) {
+  const f = $(id).files[0];
+  if (!f) throw new Error(`${label}: choose an OpenAPI file.`);
+  if (f.size > 2e6) throw new Error(`${label}: this file is too large. The limit is 2 MB.`);
+  return f.text();
+}
+$("#mtForm").onsubmit = e => { e.preventDefault(); mtCompare(async () => ({ old: await mtFile("#mtOld", "Old version"), new: await mtFile("#mtNew", "New version") })); };
+$("#mtExample").onclick = () => mtCompare(async () => ({ example: true }));
+(async () => {
+  const f = await fetch("/api/matcher").then(r => r.json()).catch(() => null);
+  if (!f || f.model_score == null) return;
+  const gate = !f.gate ? "The real test compares it with the rules on endpoints labelled by people. That has not been run yet."
+    : f.gate.passed ? "On endpoints labelled by people, adding the model to the rules passed the test set in advance."
+    : "On endpoints labelled by people, adding the model to the rules did not pass the test set in advance.";
+  $("#mtFactsText").textContent = `On API providers it had never seen, the trained model scored ${f.model_score.toFixed(2)} out of 1. Comparing the wording alone scored ${f.similarity_score.toFixed(2)}. The answers for that check were generated automatically from the API files. ${gate}`;
+  $("#mtFacts").hidden = false;
+})();
 
 /* ---------------- console ---------------- */
 let runStartedAt = 0;

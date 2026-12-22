@@ -44,9 +44,13 @@ Average precision on 105 validation providers the model never saw (full report: 
 
 | Scorer | Average precision |
 |---|---|
-| Trained matcher | 0.836 |
-| Text similarity alone (best single signal) | 0.513 |
-| Letter overlap alone | 0.505 |
+| Trained matcher | 0.821 |
+| Text similarity alone (best single signal) | 0.517 |
+| Letter overlap alone | 0.506 |
+
+An earlier version scored 0.836 on easier labels. In those, every link had a name ending in an id word, so the model
+scored `parentOrder` and `ordNum` near 0. The labels now include such names and the model finds both. It still misses
+synonyms with no description, such as `buyerId` for a customer.
 
 These labels are made automatically from the specs themselves. They show the training works; they do not show that the
 matcher beats the rules on real new endpoints. Only the hand-labelled gate can show that. The rules are not in the table

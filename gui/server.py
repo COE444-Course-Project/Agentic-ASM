@@ -35,6 +35,7 @@ from core.vampi_setup import prepare_vampi
 from core import state_store as store  # noqa: E402
 from core.lab_checks import assess, PATH as LAB_PATH  # noqa: E402
 from core.metrics import write_loop_report  # noqa: E402
+from gui import matcher_panel  # noqa: E402
 
 MAX_LLM_SAMPLE = 50  # a hard ceiling on the dashboard's "LLM-sampled checks" field -- see run_dashboard_round
 LOOP_LIMITS = {"rounds": (1, 20), "grow_per_round": (0, 50), "drift": (0, 20), "llm_sample": (0, MAX_LLM_SAMPLE)}
@@ -240,6 +241,25 @@ def api_state():
     snap = store.snapshot()
     snap["running"] = dict(_running)
     return jsonify(snap)
+
+
+@app.get("/api/matcher")
+def api_matcher_facts():
+    return jsonify(matcher_panel.facts())
+
+
+@app.post("/api/matcher")
+def api_matcher_compare():
+    if (request.content_length or 0) > 4 * matcher_panel.MAX_BYTES:  # two files, plus JSON escaping
+        return jsonify({"ok": False, "error": "These files are too large. The limit is 2 MB each."}), 413
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"ok": False, "error": "Expected a JSON object"}), 400
+    try:
+        result = matcher_panel.example() if body.get("example") is True else matcher_panel.compare(body.get("old"), body.get("new"))
+    except matcher_panel.PanelError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, **result})
 
 
 @app.post("/api/run")

@@ -1,27 +1,27 @@
 {
-  "validation_average_precision": 0.8355938370908046,
-  "embedding_only_average_precision": 0.5125261907431765,
+  "validation_average_precision": 0.8208402345925122,
+  "embedding_only_average_precision": 0.5173201000244626,
   "single_feature_average_precision": {
-    "token_overlap": 0.35447807715112445,
-    "trigram": 0.5050500294218473,
-    "name_contains_resource": 0.31040263854085864,
-    "is_identifier": 0.20470769114746767,
-    "is_generic": 0.18577515083250545,
-    "known_identifier": 0.2332306588307872,
-    "sibling_overlap": 0.2909659179460544,
-    "description_mentions": 0.44270981308965757,
+    "token_overlap": 0.35477996471799955,
+    "trigram": 0.5060164419732183,
+    "name_contains_resource": 0.3134421516986447,
+    "is_identifier": 0.19625523550871968,
+    "is_generic": 0.18592922143199989,
+    "known_identifier": 0.21357937048161912,
+    "sibling_overlap": 0.2833804442508127,
+    "description_mentions": 0.44238728283043227,
     "path_mentions": 0.3054720947109733,
     "in_path": 0.18343940135673822,
-    "in_query": 0.1820551389365005,
-    "in_body": 0.1831515624751793,
-    "in_response": 0.1856567821712547,
-    "field_similarity": 0.5125261907431765,
-    "operation_similarity": 0.429902884785455
+    "in_query": 0.18199681898905745,
+    "in_body": 0.18320182405627888,
+    "in_response": 0.18567000191824118,
+    "field_similarity": 0.5173201000244626,
+    "operation_similarity": 0.4254039121740705
   },
   "validation_by_kind": {
-    "embedded_object": 0.789104233413461,
-    "hidden_name": 0.8500326658257409,
-    "same_object": 0.8912810089896714
+    "embedded_object": 0.8040745726194816,
+    "hidden_name": 0.8367852124059504,
+    "same_object": 0.8841619915363552
   },
   "specs": {
     "excluded": 0,

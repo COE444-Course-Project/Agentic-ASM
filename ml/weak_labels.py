@@ -13,6 +13,8 @@ IGNORED_COMPONENT = {"error", "problem", "status", "pagination", "page", "meta",
 CERTAIN_NEGATIVE_TYPES = {"boolean", "number"}
 CERTAIN_NEGATIVE_FORMATS = {"date", "date-time"}
 NEGATIVES_PER_POSITIVE = 4
+# Not all of these look like identifiers, so "no id word" cannot become a shortcut for "no link".
+HIDDEN_SUFFIXES = ("Id", "Ref", "No", "Num", "Code")
 
 
 @dataclass(frozen=True)
@@ -31,9 +33,9 @@ def _thin(names: tuple[str, ...], rng: random.Random) -> tuple[str, ...]:
 
 
 def _hide(name: str, rng: random.Random) -> str:
-    """'orderId' -> 'ordId', 'oId' or 'refId'. Short names skip the first form, which would give them away."""
+    """'orderId' -> 'ordId', 'oNum', 'refCode'... Short names skip the 3-letter form, which would give them away."""
     target = id_target(name)
-    return rng.choice([target[:1], "ref"] + ([target[:3]] if len(target) > 4 else [])) + "Id"
+    return rng.choice([target[:1], "ref"] + ([target[:3]] if len(target) > 4 else [])) + rng.choice(HIDDEN_SUFFIXES)
 
 
 def _usable(component: str | None, resource: Resource) -> bool:
@@ -73,7 +75,8 @@ def weak_examples(api: str, index: SpecIndex, resources: list[Resource], rng: ra
                     add("same_object", op, f, f, r)
                 if _usable(f.object_ref, r) and ("embedded", f.name, r.id) not in seen:
                     seen.add(("embedded", f.name, r.id))
-                    add("embedded_object", op, f, replace(f, name=f"{f.name}Id", type="string"), r)
+                    name = rng.choice([f.name, f"{f.name}Id"])
+                    add("embedded_object", op, f, replace(f, name=name, type="string"), r)
                 if (id_target(f.name) == r.id and f.location != "path"
                         and ("hidden", f.name) not in seen):
                     seen.add(("hidden", f.name))

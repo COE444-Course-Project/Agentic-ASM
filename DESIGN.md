@@ -360,6 +360,9 @@ The scoreboard's fix rate counts **repairs** (a regression re-fixed counts again
 ### Evidence panels
 6px boxes with a 1px edge and 16px padding, a 14/700 heading and pre-wrapped mono evidence. Before: error fill, red edge, "Before: the attack worked". After: success fill, green edge, "After: blocked, real users still work". Shown side by side for fixed findings (stacked under 760px). Unclear uses amber; plain (LLM cross-checks) uses lavender with a lilac edge. LLM findings carry a pill "LLM" tag in info violet.
 
+### Matcher tab
+A detail tab in the findings layout: lead text, two file inputs with lavender pill pickers, one filled button (Compare versions) and one outline (Try the example). Each new endpoint is a finding row saying which data it reaches and through which field, with an info-violet pill naming what found it (rules, model or both). Model scores are shown as scores, never as percentages. No red, green or amber: a link is a place to check, not a verdict.
+
 ### Drawers
 Right-side sheet, min(520px, 100vw), white, slides in over 320ms on the ease-out curve with the 35% ink scrim; sections separated by hairlines. Guide and Lab controls.
 
