@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="The agentic loop: four language-model agents (mapper, attacker, defender, bypass hunter) that propose while deterministic checks verify, shown as a live diagram.">
 <title>Agentic ASM &middot; Agentic loop</title>
 <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* Hallmark v2.0.0 · agentic-loop page · theme: Agentic ASM dashboard, mint variant (by request) · enhancement of an existing system, project tokens preserved */
 @font-face { font-family: "Figtree"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(/fonts/figtree-latin.woff2) format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Figtree"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(/fonts/figtree-latin-ext.woff2) format("woff2");
@@ -362,33 +364,50 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
   --fascia: #e8fbf4;          /* light mint panels */
   --fascia-strong: #d4f5ea;   /* selected / pressed */
   --border: #c9ece0;
-  --accent-solid: #0e7c6b;    /* buttons; white text ~4.9:1 */
+  --lamp-edge: #7fd3bd;       /* loop track, non-text */
+  --accent-solid: #0e7c6b;    /* buttons, live station; white text ~4.9:1 */
   --accent-hover: #0a6456;
   --accent-text: #0e7c6b;     /* links */
-  --accent-mark: #34d399;     /* non-text marks only */
+  --accent-mark: #22b894;     /* kept stations, non-text marks */
   --info-text: #0e7c6b;  --info-fill: #e8fbf4;
 }
-body { background: linear-gradient(#f3fdf9, #ffffff 240px); }
-.agents-badge { display:inline-flex; align-items:center; gap:7px; padding:3px 11px; border-radius:999px;
-  background: var(--fascia-strong); color: var(--accent-text); font-weight:700; font-size:var(--text-sm); }
-.agents-badge::before { content:""; width:8px; height:8px; border-radius:50%; background: var(--accent-mark); }
-.page { max-width: 960px; margin: 0 auto; padding: 22px 20px 72px; }
-.lead { color: var(--text-muted); max-width: 70ch; }
-.quote { border-left: 3px solid var(--accent-mark); padding: 8px 0 8px 16px; margin: 20px 0; font-size: var(--text-lg);
-  color: var(--text); }
-.agent-grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; margin: 22px 0 10px; }
-@media (max-width: 680px) { .agent-grid { grid-template-columns: 1fr; } }
-.agent-card { border:1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 16px 18px; }
-.agent-card h3 { margin: 0 0 4px; font-size: var(--text-base); }
-.agent-card .role { color: var(--accent-text); font-weight:700; font-size: var(--text-sm); }
-.agent-card p { margin: 8px 0 0; color: var(--text-muted); font-size: var(--text-sm); }
-.agent-card .checked { margin-top: 10px; font-size: var(--text-sm); color: var(--text); }
-.agent-card .checked b { color: var(--accent-text); }
-.run-panel { margin: 26px 0 8px; padding: 18px; border:1px solid var(--border); border-radius: var(--radius);
-  background: var(--fascia); }
-.run-panel .actions { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
-.run-note { color: var(--text-muted); font-size: var(--text-sm); margin: 10px 0 0; }
+html, body { overflow-x: clip; }
+h2, .ag-stage .heading { text-wrap: balance; }
+.agents-badge { display:inline-flex; align-items:center; padding:var(--space-1) var(--space-3); border-radius:999px;
+  background: var(--fascia); color: var(--accent-hover); font-weight:700; font-size:var(--text-sm); }
+.page { max-width: 980px; margin: 0 auto; padding: var(--space-5) var(--space-5) var(--space-7); }
+.lead { color: var(--text-muted); max-width: 66ch; }
+.quote { border-left: 3px solid var(--accent-mark); padding: var(--space-2) 0 var(--space-2) var(--space-4); margin: var(--space-5) 0; font-size: var(--text-lg); color: var(--text); max-width: 60ch; }
 
+/* the animated loop stage, in the dashboard's own station/ring/sweep language, recoloured mint */
+.ag-stage { display:grid; grid-template-columns: 300px minmax(0,1fr); gap: var(--space-6); align-items:center;
+  background: var(--fascia); border:1px solid var(--border); border-radius: var(--radius); padding: var(--space-4) var(--space-5); margin: var(--space-2) 0 var(--space-6); }
+.ag-stage svg { width: 300px; height: 240px; display:block; overflow: visible; }
+.ag-core { fill: var(--surface); stroke: var(--accent-solid); stroke-width: 3; }
+.ag-core-label { font-size: var(--text-sm); font-weight: 700; fill: var(--accent-text); }
+.token { fill: var(--accent-solid); stroke: var(--surface); stroke-width: 2.5; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.token.show { opacity: 1; }
+.verify { fill: var(--accent-mark); opacity: 0; transform-box: fill-box; transform-origin: left center; }
+.verify.live { animation: sweep 760ms var(--ease-in-out); }
+.ag-stage .heading { font-size: var(--text-2xl); font-weight: 700; line-height:1.15; }
+.ag-stage .sentence { font-size: var(--text-lg); color: var(--text); margin-top: var(--space-2); max-width: 36ch; min-height: 3.1em; }
+.ag-stage .who { color: var(--accent-text); font-weight: 700; }
+@media (max-width: 700px) { .ag-stage { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .ag-stage svg { width: 100%; max-width: 300px; height: auto; } .ag-stage .sentence { margin-inline: auto; } }
+
+.agent-grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--space-4); margin: var(--space-1) 0 var(--space-3); }
+@media (max-width: 680px) { .agent-grid { grid-template-columns: 1fr; } }
+.agent-card { border:1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: var(--space-4) var(--space-5); }
+.agent-card h3 { margin: 0; font-size: var(--text-base); }
+.agent-card .role { color: var(--accent-text); font-weight:700; font-size: var(--text-sm); }
+.agent-card p { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.agent-card .checked { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--text); }
+.agent-card .checked b { color: var(--accent-text); }
+.run-panel { margin: var(--space-6) 0 var(--space-2); padding: var(--space-4); border:1px solid var(--border); border-radius: var(--radius); background: var(--fascia); }
+.run-panel .actions { display:flex; align-items:center; gap:var(--space-4); flex-wrap:wrap; }
+.run-note { color: var(--text-muted); font-size: var(--text-sm); margin: var(--space-3) 0 0; max-width: 70ch; }
+
+.spoke { stroke: var(--border); stroke-width: 2; }
 </style>
 </head>
 <body>
@@ -405,19 +424,48 @@ body { background: linear-gradient(#f3fdf9, #ffffff 240px); }
       </svg>
       <h1 style="font-size:inherit;font-weight:inherit">Agentic ASM</h1>
     </div>
-    <span class="agents-badge">Agentic loop &middot; language-model agents</span>
+    <span class="agents-badge">Agentic loop</span>
     <span class="spacer"></span>
     <a class="btn" href="/" title="Back to the static-rules dashboard">&larr; Static rules</a>
   </header>
 
   <main class="page">
     <h2>The agentic loop</h2>
-    <p class="lead">This is the experimental mode. Four language-model agents run the loop, each with one job.
-      It is kept on its own page, away from the static-rules dashboard, so the two never blend: the rules there are
-      the no-model baseline this loop is compared against.</p>
+    <p class="lead">The experimental mode. Four language-model agents run the loop, each with one job, on its own page
+      away from the static-rules dashboard: the rules there are the no-model baseline this loop is compared against.</p>
 
-    <blockquote class="quote">The model proposes, and plain code decides. No result ever comes from the model's words
-      &mdash; every proposal is checked by the same deterministic tests the baseline uses.</blockquote>
+    <section class="ag-stage" aria-label="How the loop works">
+        <svg viewBox="0 0 300 240" role="img" aria-label="The loop: four agents around a central checks core. Each agent proposes; the checks verify and keep or roll back.">
+          <circle class="track" cx="150" cy="120" r="78"/>
+          <!-- spokes from each station to the core -->
+          <line class="spoke" x1="150" y1="42" x2="150" y2="120"/>
+          <line class="spoke" x1="228" y1="120" x2="150" y2="120"/>
+          <line class="spoke" x1="150" y1="198" x2="150" y2="120"/>
+          <line class="spoke" x1="72" y1="120" x2="150" y2="120"/>
+          <!-- central checks core -->
+          <rect class="ag-core" x="116" y="100" width="68" height="40" rx="11"/>
+          <rect class="verify" id="verify" x="118" y="102" width="64" height="36" rx="9"/>
+          <text class="ag-core-label" x="150" y="124" text-anchor="middle">Checks</text>
+          <!-- stations -->
+          <circle class="ring" id="ring0" cx="150" cy="42" r="11"/><circle class="station" id="st0" cx="150" cy="42" r="11"/>
+          <circle class="ring" id="ring1" cx="228" cy="120" r="11"/><circle class="station" id="st1" cx="228" cy="120" r="11"/>
+          <circle class="ring" id="ring2" cx="150" cy="198" r="11"/><circle class="station" id="st2" cx="150" cy="198" r="11"/>
+          <circle class="ring" id="ring3" cx="72" cy="120" r="11"/><circle class="station" id="st3" cx="72" cy="120" r="11"/>
+          <text class="st-label" id="sl0" x="150" y="22" text-anchor="middle">Mapper</text>
+          <text class="st-label" id="sl1" x="246" y="124" text-anchor="start">Attacker</text>
+          <text class="st-label" id="sl2" x="150" y="222" text-anchor="middle">Defender</text>
+          <text class="st-label" id="sl3" x="54" y="124" text-anchor="end">Bypass</text>
+          <!-- the proposal travelling from a station to the core -->
+          <circle class="token" id="token" cx="150" cy="120" r="6.5"/>
+        </svg>
+      <div aria-live="polite">
+        <p class="heading"><span class="who" id="stWho">Mapper</span></p>
+        <p class="sentence" id="stLine">Each agent proposes; plain code decides. Watch one go round.</p>
+      </div>
+    </section>
+
+    <blockquote class="quote">The model proposes, and plain code decides. No result ever comes from the model's words:
+      every proposal is checked by the same deterministic tests the baseline uses.</blockquote>
 
     <div class="agent-grid">
       <div class="agent-card">
@@ -425,26 +473,26 @@ body { background: linear-gradient(#f3fdf9, #ffffff 240px); }
         <h3>Links a new field to a resource</h3>
         <p>When a new version adds an endpoint, the model says which existing resource a field reaches, and who should
           be allowed to read it.</p>
-        <div class="checked">Checked by: <b>the attack itself</b> &mdash; a link only matters if sending it leaks data.</div>
+        <div class="checked">Checked by: <b>the attack itself</b>. A link only matters if sending it leaks data.</div>
       </div>
       <div class="agent-card">
         <span class="role">Attacker</span>
         <h3>Proposes the requests to try</h3>
         <p>From the links and what each person owns, the model proposes the cross-user requests to send, including odd
           field names the plain check would skip.</p>
-        <div class="checked">Checked by: <b>the Judge</b> &mdash; a leak is reported only when another person's data comes back.</div>
+        <div class="checked">Checked by: <b>the Judge</b>. A leak is reported only when another person's data comes back.</div>
       </div>
       <div class="agent-card">
         <span class="role">Defender</span>
         <h3>Proposes the guard rule</h3>
         <p>For a proven flaw, the model proposes candidate guard rules instead of the hand-written rule engine.</p>
-        <div class="checked">Checked by: <b>replay + normal use</b> &mdash; a rule is kept only if the attack now fails and owners still get their data.</div>
+        <div class="checked">Checked by: <b>replay + normal use</b>. A rule is kept only if the attack now fails and owners still get their data.</div>
       </div>
       <div class="agent-card">
         <span class="role">Bypass hunter</span>
         <h3>Finds another way in after a fix</h3>
         <p>Once a flaw is repaired, the model names other endpoints that might reach the same resource another way.</p>
-        <div class="checked">Checked by: <b>the Judge</b> &mdash; each route is attacked like any endpoint before it counts.</div>
+        <div class="checked">Checked by: <b>the Judge</b>. Each route is attacked like any endpoint before it counts.</div>
       </div>
     </div>
 
@@ -475,6 +523,82 @@ const VL_RULE = { owner_in_reply: "checks the owner named in the reply", owner_o
   in_own_list: "checks the object is in the caller's own list", caller_is: "checks the value is the caller's own id", role: "requires the right role" };
 const VL_BEFORE = { "": "", safe: ". An earlier version refused this", found: ". Known, but never repaired",
   repaired: " without the guard. The earlier repair stopped working" };
+
+/* ---- the self-running loop demonstration, in the dashboard's station/ring/sweep language ---- */
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const POS = [[150,42],[228,120],[150,198],[72,120]];
+const EDGE = [[150,100],[184,120],[150,140],[116,120]];  // the core's side facing each station, so the token never covers the label
+const AGENTS = [
+  { who: "Mapper",        line: 'proposes that a new field reaches the <span class="who">order</span> resource.' },
+  { who: "Attacker",      line: 'proposes sending one person\'s id as another: the request to try.' },
+  { who: "Defender",      line: 'proposes a guard rule for the proven flaw.' },
+  { who: "Bypass hunter", line: 'names another endpoint that might reach the same resource.' },
+];
+const CHECK = ["the attack tries it.", "the Judge rules on it.", "replay and normal use decide.", "the Judge rules on it."];
+const KEPT = [
+  'Kept: sending it leaked data, so the link is real.',
+  'Confirmed: another person\'s data came back.',
+  'Kept: the attack now fails and owners are still served.',
+  'Checked: no new route reached the resource.',
+];
+function setStations(live, kept) {
+  for (let k = 0; k < 4; k++) {
+    const on = k === live, done = kept.has(k);
+    $("#st" + k).setAttribute("class", "station" + (on ? " live" : done ? " done" : ""));
+    $("#ring" + k).setAttribute("class", "ring" + (on ? " live" : ""));
+    $("#sl" + k).setAttribute("class", "st-label" + (on ? " live" : ""));
+  }
+}
+function say(who, line) { $("#stWho").textContent = who; $("#stLine").innerHTML = line; }
+function moveToken(from, to, ms) {
+  const tok = $("#token"); tok.classList.add("show");
+  if (REDUCED) { tok.setAttribute("cx", to[0]); tok.setAttribute("cy", to[1]); return Promise.resolve(); }
+  return new Promise(res => {
+    const t0 = performance.now(), ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2;
+    (function step(now) { const p = Math.min(1,(now-t0)/ms); const e = ease(p);
+      tok.setAttribute("cx", from[0]+(to[0]-from[0])*e); tok.setAttribute("cy", from[1]+(to[1]-from[1])*e);
+      p < 1 ? requestAnimationFrame(step) : res(); })(t0);
+  });
+}
+const wait = ms => new Promise(r => setTimeout(r, REDUCED ? 0 : ms));
+async function runDemo() {
+  const kept = new Set();
+  while (true) {
+    for (let k = 0; k < 4; k++) {
+      const a = AGENTS[k];
+      setStations(k, kept);
+      say(a.who, a.line);
+      await moveToken(POS[k], EDGE[k], 650); await wait(120);
+      say(a.who, 'The checks verify it: <span class="who">' + CHECK[k] + '</span>');
+      const v = $("#verify"); v.style.opacity = 1; v.classList.remove("live"); void v.offsetWidth; v.classList.add("live");
+      await wait(820);
+      v.style.opacity = 0;
+      // the defender's rule is rolled back once per lap, to show the checks can reject a proposal
+      if (k === 2 && !kept.has(2)) {
+        $("#st2").setAttribute("class", "station live alert");
+        say(a.who, 'rolled back: that rule locked the owner out. The model proposes another.');
+        await wait(900);
+        setStations(k, kept);
+        say(a.who, 'proposes a rule that only checks the caller owns the object.');
+        const v2 = $("#verify"); v2.style.opacity = 1; v2.classList.remove("live"); void v2.offsetWidth; v2.classList.add("live");
+        await wait(820); v2.style.opacity = 0;
+      }
+      kept.add(k);
+      $("#token").classList.remove("show");
+      setStations(k, kept);
+      say(a.who, KEPT[k]);
+      await wait(900);
+    }
+    await wait(500);
+    say("One lap done", "Every version runs the same loop; old repairs are re-checked each time.");
+    await wait(1400);
+    kept.clear();
+  }
+}
+if (REDUCED) { setStations(-1, new Set([0,1,2,3])); say("The loop", "Four agents propose; the deterministic checks keep or roll back each proposal."); }
+else runDemo();
+
+/* ---- the real run ---- */
 function status(text, bad) { const el = $("#runStatus"); el.textContent = text; el.classList.toggle("t-unclear", !!bad); }
 function render(d) {
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
