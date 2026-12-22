@@ -1,0 +1,278 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Memos",
+    "version": "0.8.3",
+    "description": "Hand-written spec for upstream Memos v0.8.3. Memos ships no OpenAPI file; this describes the real /api surface so the version loop can read it. Paths and fields were taken from a running neosmemo/memos:0.8.3 container. Not an official Memos document."
+  },
+  "paths": {
+    "/api/auth/signin": {
+      "post": {
+        "operationId": "signIn",
+        "summary": "Sign in; the server returns a memos_session cookie.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {"type": "string"},
+                  "password": {"type": "string"}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the signed-in user",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/User"}}}}}
+          }
+        }
+      }
+    },
+    "/api/user/me": {
+      "get": {
+        "operationId": "getMyself",
+        "summary": "The caller's own account.",
+        "responses": {
+          "200": {"description": "the caller", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/User"}}}}}}
+        }
+      }
+    },
+    "/api/user/{userId}": {
+      "get": {
+        "operationId": "getUserById",
+        "summary": "A user's public profile by id.",
+        "parameters": [{"name": "userId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "the user", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/User"}}}}}}
+        }
+      }
+    },
+    "/api/user": {
+      "post": {
+        "operationId": "createUser",
+        "summary": "Create a user. Host only.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"username": {"type": "string"}, "password": {"type": "string"}, "role": {"type": "string"}}}}}
+        },
+        "responses": {
+          "200": {"description": "the created user", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/User"}}}}}}
+        }
+      }
+    },
+    "/api/memo": {
+      "get": {
+        "operationId": "listMemos",
+        "summary": "The caller's own memos.",
+        "parameters": [
+          {"name": "creatorId", "in": "query", "schema": {"type": "integer"}},
+          {"name": "rowStatus", "in": "query", "schema": {"type": "string"}},
+          {"name": "visibility", "in": "query", "schema": {"type": "string"}},
+          {"name": "pinned", "in": "query", "schema": {"type": "boolean"}},
+          {"name": "tag", "in": "query", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+          {"name": "offset", "in": "query", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "a list of memos", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Memo"}}}}}}}
+        }
+      },
+      "post": {
+        "operationId": "createMemo",
+        "summary": "Create a memo.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"content": {"type": "string"}, "visibility": {"type": "string"}, "resourceIdList": {"type": "array", "items": {"type": "integer"}}}}}}
+        },
+        "responses": {
+          "200": {"description": "the created memo", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Memo"}}}}}}
+        }
+      }
+    },
+    "/api/memo/{memoId}": {
+      "get": {
+        "operationId": "getMemo",
+        "summary": "One memo by id.",
+        "parameters": [{"name": "memoId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "the memo", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Memo"}}}}}}
+        }
+      },
+      "patch": {
+        "operationId": "updateMemo",
+        "summary": "Edit a memo.",
+        "parameters": [{"name": "memoId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"id": {"type": "integer"}, "content": {"type": "string"}, "visibility": {"type": "string"}, "rowStatus": {"type": "string"}, "pinned": {"type": "boolean"}}}}}
+        },
+        "responses": {
+          "200": {"description": "the edited memo", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Memo"}}}}}}
+        }
+      },
+      "delete": {
+        "operationId": "deleteMemo",
+        "summary": "Delete a memo.",
+        "parameters": [{"name": "memoId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {"200": {"description": "deleted", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "boolean"}}}}}}}
+      }
+    },
+    "/api/memo/all": {
+      "get": {
+        "operationId": "listAllMemos",
+        "summary": "The public feed of memos from every user.",
+        "parameters": [
+          {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+          {"name": "offset", "in": "query", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "public memos", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Memo"}}}}}}}
+        }
+      }
+    },
+    "/api/resource": {
+      "get": {
+        "operationId": "listResources",
+        "summary": "The caller's own resources (file attachments).",
+        "responses": {
+          "200": {"description": "a list of resources", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Resource"}}}}}}}
+        }
+      },
+      "post": {
+        "operationId": "createResource",
+        "summary": "Register a resource by metadata.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"filename": {"type": "string"}, "externalLink": {"type": "string"}, "type": {"type": "string"}}}}}
+        },
+        "responses": {
+          "200": {"description": "the created resource", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Resource"}}}}}}
+        }
+      }
+    },
+    "/api/resource/{resourceId}": {
+      "get": {
+        "operationId": "getResource",
+        "summary": "One resource by id.",
+        "parameters": [{"name": "resourceId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "the resource", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Resource"}}}}}}
+        }
+      },
+      "delete": {
+        "operationId": "deleteResource",
+        "summary": "Delete a resource.",
+        "parameters": [{"name": "resourceId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {"200": {"description": "deleted", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "boolean"}}}}}}}
+      }
+    },
+    "/api/shortcut": {
+      "get": {
+        "operationId": "listShortcuts",
+        "summary": "The caller's own saved searches.",
+        "responses": {
+          "200": {"description": "a list of shortcuts", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Shortcut"}}}}}}}
+        }
+      },
+      "post": {
+        "operationId": "createShortcut",
+        "summary": "Create a shortcut.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"title": {"type": "string"}, "payload": {"type": "string"}}}}}
+        },
+        "responses": {
+          "200": {"description": "the created shortcut", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Shortcut"}}}}}}
+        }
+      }
+    },
+    "/api/shortcut/{shortcutId}": {
+      "get": {
+        "operationId": "getShortcut",
+        "summary": "One shortcut by id.",
+        "parameters": [{"name": "shortcutId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "the shortcut", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Shortcut"}}}}}}
+        }
+      },
+      "patch": {
+        "operationId": "updateShortcut",
+        "summary": "Edit a shortcut.",
+        "parameters": [{"name": "shortcutId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"id": {"type": "integer"}, "title": {"type": "string"}, "payload": {"type": "string"}, "rowStatus": {"type": "string"}}}}}
+        },
+        "responses": {
+          "200": {"description": "the edited shortcut", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Shortcut"}}}}}}
+        }
+      },
+      "delete": {
+        "operationId": "deleteShortcut",
+        "summary": "Delete a shortcut.",
+        "parameters": [{"name": "shortcutId", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {"200": {"description": "deleted", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "boolean"}}}}}}}
+      }
+    },
+    "/api/system/vacuum": {
+      "post": {
+        "operationId": "vacuumDatabase",
+        "summary": "Compact the database. Host only.",
+        "responses": {"200": {"description": "done", "content": {"application/json": {"schema": {"type": "object", "properties": {"data": {"type": "boolean"}}}}}}}
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "rowStatus": {"type": "string"},
+          "username": {"type": "string"},
+          "role": {"type": "string"},
+          "email": {"type": "string"},
+          "nickname": {"type": "string"}
+        }
+      },
+      "Memo": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "rowStatus": {"type": "string"},
+          "creatorId": {"type": "integer"},
+          "createdTs": {"type": "integer"},
+          "updatedTs": {"type": "integer"},
+          "content": {"type": "string"},
+          "visibility": {"type": "string"},
+          "pinned": {"type": "boolean"}
+        }
+      },
+      "Resource": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "creatorId": {"type": "integer"},
+          "filename": {"type": "string"},
+          "externalLink": {"type": "string"},
+          "type": {"type": "string"},
+          "size": {"type": "integer"}
+        }
+      },
+      "Shortcut": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer"},
+          "creatorId": {"type": "integer"},
+          "title": {"type": "string"},
+          "payload": {"type": "string"},
+          "rowStatus": {"type": "string"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Memos",
+  "spec": "/__spec__",
+  "whoami": {"path": "/api/user/me", "id_field": "data.id", "role_field": "data.role"},
+  "login": {"path": "/api/auth/signin", "token_field": "__session__", "scheme": ""},
+  "credential_header": "Cookie",
+  "identities": [
+    {"name": "alice", "login": {"username": "alice", "password": "alicepass123"}},
+    {"name": "bobby", "login": {"username": "bobby", "password": "bobbypass123"}}
+  ],
+  "reset": {"method": "POST", "path": "/__reset__"},
+  "restricted": {
+    "POST /api/user": ["HOST"],
+    "POST /api/system/vacuum": ["HOST"]
+  }
+}
