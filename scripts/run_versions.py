@@ -57,6 +57,10 @@ def choose_matcher(name: str):
             learned.threshold = 0.0  # the loop limits guesses per endpoint instead, as the matcher gate does
             return RulesThen(RuleMatcher(), learned), f"rules, then trained ({learned.model['version']})"
         return RuleMatcher(), f"rules only. {note}"
+    if name == "agent":
+        from evolve.agents.attacker import AgentMatcher
+        from scripts.attack_proposer import ModelProposer, MODEL
+        return AgentMatcher(ModelProposer()), f"agent attacker, local model {MODEL}"
     return RuleMatcher(), "rules"
 
 
@@ -113,8 +117,8 @@ def new_folder(label: str) -> Path:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--matcher", choices=("none", "rules", "trained"), default="rules",
-                        help="trained adds our text model. It is experimental: it has not been tested on links checked by people")
+    parser.add_argument("--matcher", choices=("none", "rules", "trained", "agent"), default="rules",
+                        help="trained adds our text model; agent asks a local language model. Both are experimental")
     parser.add_argument("--fixture", type=Path, help="who can sign in to your API, and how. See research/devlab/fixture.json")
     parser.add_argument("--url", action="append", default=[], help="one address per version, oldest first")
     parser.add_argument("--serve", type=int, metavar="PORT", help="keep the guard running in front of the last version")
