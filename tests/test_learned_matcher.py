@@ -42,8 +42,8 @@ class LearnedMatcherTests(unittest.TestCase):
     def test_model_round_trip_and_feature_check(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "model.json"
-            path.write_text(json.dumps(model()))
-            self.assertEqual(LearnedMatcher.load(path, FakeEncoder()).threshold, .6)
+            path.write_text(json.dumps({**model(), "encoder_revision": "r"}))
+            self.assertEqual(LearnedMatcher.load(path, lambda revision, folder: FakeEncoder()).threshold, .6)
         with self.assertRaises(ValueError):
             LearnedMatcher({**model(), "features": ["old"]}, FakeEncoder())
 
