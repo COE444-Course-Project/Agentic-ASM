@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from devlab.app import LATEST, create_app, openapi
-from devlab.truth import BROKEN, SAFE_LOOKALIKES
+from devlab.truth import BROKEN, LOST_CHECK, SAFE_LOOKALIKES
 from evolve.spec_index import index_spec
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,10 +20,13 @@ class DevLabTests(unittest.TestCase):
         return client.open(path.format(**VICTIM), method=method, json=BODY.get(key), headers={"Authorization": f"Bearer {token}"})
 
     def test_every_listed_flaw_is_real_from_its_version_on(self):
-        for key, since in BROKEN.items():
+        for key, since in (BROKEN | LOST_CHECK).items():
             for version in range(1, LATEST + 1):
                 status = self.call(version, key).status_code
                 self.assertEqual(status == 200, version >= since, (key, version, status))
+
+    def test_the_api_file_does_not_show_the_lost_check(self):
+        self.assertEqual(*(openapi(v)["paths"]["/warranties/{warrantyId}"] for v in (4, 5)))
 
     def test_lookalikes_refuse_strangers_but_serve_the_owner(self):
         for key, since in SAFE_LOOKALIKES.items():

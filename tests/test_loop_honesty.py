@@ -18,6 +18,9 @@ from evolve.version_loop import VersionLoop
 from tests.small_apis import ADMIN, NUMBER, TEXT, Api, ask, caller, orders
 
 
+FIXTURE = json.loads((Path(__file__).resolve().parent.parent / "devlab" / "fixture.json").read_text())
+
+
 class LoopCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -69,6 +72,63 @@ class PastTheGuardTests(LoopCase):
         self.assertEqual(ask(loop, "alice", "POST", "/invoices/search", json={"userId": "alice"}).status_code, 200)
         self.assertEqual(ask(loop, "alice", "POST", "/invoices/search", json={}).status_code, 403)
         self.assertEqual(ask(loop, "alice", "POST", "/invoices/search").status_code, 403)
+
+
+class OtherAttacksTests(LoopCase):
+    """A repair is accepted when one kind of request fails. These requests are different from the ones it was made with."""
+
+    def variants(self, method, path, body):
+        encoded = "/".join("".join(f"%{ord(c):02x}" for c in part) if part in self.ids else part for part in path.split("/"))
+        yield from ((method, path + "/", {}), (method, encoded, {}), (method, "/" + path, {}), (method, path + "?x=1", {}),
+                    (method, path + "#x", {}), (method, path.replace("/", "/./", 1), {}), (method, f"/me/..{path}", {}),
+                    (method, path + ";v=1", {}), (method, path + "%00", {}), (method, path.upper(), {}))
+        yield from ((other, path, {}) for other in ("HEAD", "OPTIONS", "GET", "POST", "PUT", "PATCH", "DELETE") if other != method)
+        for name in ("X-HTTP-Method-Override", "X-Original-URL", "X-Rewrite-URL", "X-Forwarded-User"):
+            yield method, "/orders" if "URL" in name else path, {name: path if "URL" in name else "GET" if "Method" in name else "bob"}
+        yield method, path, {"Authorization": ""}
+
+    def test_accepted_repairs_also_stop_other_forms_of_the_attack(self):
+        loop, tried = self.loop(), 0
+        for version in range(1, 5):
+            shop = Target(FIXTURE, httpx.Client(transport=httpx.WSGITransport(create_app(version)), base_url="http://shop"))
+            loop.version(shop)
+        self.ids = {str(value) for value in ("ord-91bc", "ord-c04e", "inv-3302", "TRK-20C9", "note-b")}
+        private = ("8 Harbour Road", "TX-771903", "Congratulations", "342.5")
+        attacks = [("GET", p.format(i), None) for p in ("/orders/{}", "/orders/{}/history", "/v2/orders/{}") for i in ("ord-91bc", "ord-c04e")]
+        attacks += [("GET", "/invoices/inv-3302", None), ("GET", "/shipments/TRK-20C9", None), ("GET", "/gift-notes/note-b", None),
+                    ("POST", "/orders/ord-91bc/cancel", None), ("POST", "/orders/bulk-status", {"orderIds": ["ord-7f3a", "ord-91bc"]})]
+        headers = shop.headers("alice")
+        for method, path, body in attacks:
+            for how, where, extra in ((method, path, {}), *self.variants(method, path, body)):
+                reply = loop.client.request(how, where, headers={**headers, **extra}, json=body)
+                tried += 1
+                for secret in private:
+                    self.assertNotIn(secret, reply.text, (how, where, extra))
+        bob = loop.client.get("/orders/ord-91bc", headers=shop.headers("bob")).json()
+        self.assertEqual(bob["status"], "paid")  # nobody cancelled it
+        self.assertGreater(tried, 200)
+
+
+class SilentChangeTests(LoopCase):
+    """The API file stays the same, but the server behind it no longer checks who is asking."""
+
+    def test_check_lost_without_a_change_in_the_api_file_is_found(self):
+        loop = self.loop()
+        first = loop.version(orders(Api("1"), leak=False).target(lookup=ADMIN))
+        self.assertEqual((first.passed, self.found(first)), (["GET /orders/{orderId}"], {}))
+        second = loop.version(orders(Api("2"), leak=True).target(lookup=ADMIN))
+        self.assertEqual((second.new, second.changed), ([], []))
+        self.assertEqual(self.found(second), {"GET /orders/{orderId}": "owner_in_reply"})
+        self.assertEqual(second.findings[0].before, "safe")
+        self.assertEqual(ask(loop, "bob", "GET", "/orders/o-alice").status_code, 403)
+        self.assertEqual(ask(loop, "alice", "GET", "/orders/o-alice").status_code, 200)
+
+    def test_every_endpoint_is_accounted_for_in_every_version(self):
+        loop = self.loop()
+        for version in ("1", "2"):
+            result = loop.version(orders(Api(version), leak=False).target(lookup=ADMIN))
+            told = {*result.passed, *result.unclear, *result.not_tried, *(f.operation for f in result.findings)}
+            self.assertEqual(told, {"GET /me", "GET /orders", "GET /orders/{orderId}"})
 
 
 class NeverCalledSafeTests(LoopCase):

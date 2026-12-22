@@ -29,6 +29,8 @@ class Finding:
     leaked: list[str]
     version: str
     rule: str = ""  # the kind of rule that repaired it; empty when none did
+    sent: int = 0  # requests sent for this version when the flaw was found
+    before: str = ""  # "repaired" | "found" (but never repaired) | "safe" in an earlier version; empty for a new flaw
     listed: bool = False  # the attacker's own lists show this object too, so it may be shared on purpose
 
     @property
@@ -46,6 +48,7 @@ class VersionResult:
     links: list[dict] = field(default_factory=list)
     old_repairs: int = 0
     old_repairs_held: int = 0
+    old_repairs_leaking: int = 0  # the old attack works again. The other failed repairs lock the owner out
     findings: list[Finding] = field(default_factory=list)
     passed: list[str] = field(default_factory=list)
     unclear: dict[str, str] = field(default_factory=dict)
@@ -54,6 +57,10 @@ class VersionResult:
     normal_use_served: int = 0
     normal_use_tried: int = 0
     requests: int = 0
+
+    @property
+    def new_flaws(self) -> list[Finding]:
+        return [f for f in self.findings if f.before in ("", "safe")]
 
 
 def surface(old: SpecIndex | None, new: SpecIndex) -> tuple[list[Operation], list[Operation]]:
@@ -74,13 +81,14 @@ class VersionLoop:
         self.previous: SpecIndex | None = None
         self.resources: dict = {}  # resources already seen in an earlier version
         self.proven: dict[str, Finding] = {}
+        self.refused: set[str] = set()  # endpoints that refused every attack in some earlier version
 
     def run(self, targets: Iterable[Target]) -> list[VersionResult]:
         return [self.version(target) for target in targets]
 
     def version(self, target: Target) -> VersionResult:
         index = index_spec(target.spec())
-        start = target.requests
+        self.start = start = target.requests
         self.say(f"Version {index.version}: reading {len(index.operations)} endpoints")
         explorer = Explorer(target, index.operations)
         self.judge = Judge(explorer)
@@ -92,14 +100,17 @@ class VersionLoop:
                                changed=[op.key for op in changed])
         broken_again = self._recheck(index, result)
         check = added + changed + [op for op in broken_again if op not in added + changed]
+        # The server can lose a check while its API file stays the same, so everything else is attacked again too.
+        check += [op for op in index.operations if op not in check and op.key not in self.proven]
         check = [op for op in check if op.key in explorer.operations and not self._signs_in(op)]
+        fresh = {op.key for op in added + changed}
         links = self._match(check) if self.previous else {}
         result.links = [asdict(m) for found in links.values() for m in found]
         # Endpoints that reach data already known to be exposed come first, then the rest of the links, then everything else.
         exposed = {f.resource for f in self.proven.values()}
         def urgency(op):
             found = links.get(op.key, [])
-            return (not any(m.resource in exposed for m in found), -max((m.score for m in found), default=0))
+            return (op.key not in fresh, not any(m.resource in exposed for m in found), -max((m.score for m in found), default=0))
         for op in sorted(check, key=urgency):
             self._check(op, links.get(op.key, []), result)
         fixed_by_the_api = {op.key for op in broken_again} & set(result.passed)
@@ -107,6 +118,7 @@ class VersionLoop:
             self.rules.write([r for r in self.rules.read() if r.operation not in fixed_by_the_api])
             for key in fixed_by_the_api:
                 del self.proven[key]
+        self.refused |= set(result.passed)
         result.checked = len(check)
         result.rolled_back = self.responder.rolled_back
         result.normal_use_served, result.normal_use_tried = self.responder.normal_use()
@@ -114,8 +126,9 @@ class VersionLoop:
         for resource in build_resources(index):
             self.resources[resource.id] = resource
         self.previous = index
-        repaired = sum(f.repaired for f in result.findings)
-        self.say(f"Version {index.version}: {len(result.findings)} flaws found, {repaired} repaired")
+        new, renewed = result.new_flaws, [f for f in result.findings if f.before == "repaired"]
+        self.say(f"Version {index.version}: {len(new)} new flaws, {sum(f.repaired for f in new)} repaired; "
+                 f"{sum(f.repaired for f in renewed)} of {len(renewed)} broken repairs made again")
         return result
 
     def _signs_in(self, op: Operation) -> bool:
@@ -149,11 +162,13 @@ class VersionLoop:
                 continue
             result.old_repairs += 1
             if finding.flaw == "BFLA":
-                held = self._role_outcome(op, self.client).verdict == "blocked" and self._role_holder_served(op)
+                closed, served = self._role_outcome(op, self.client).verdict == "blocked", self._role_holder_served(op)
             else:
                 pairs = self._pairs(op, Match(op.key, finding.resource, finding.via, "", 1.0, "") if finding.trigger == "matcher" else None)
-                held = self.responder.holds(pairs) and self.responder.owners_served(pairs)
+                closed, served = self.responder.holds(pairs), self.responder.owners_served(pairs)
+            held = closed and served
             result.old_repairs_held += held
+            result.old_repairs_leaking += not closed
             if not held:
                 failed.append(op)
         if result.old_repairs:
@@ -198,7 +213,8 @@ class VersionLoop:
         listed = any(str(v) in named for (key, _), r in self.explorer.replies[hit.attacker].items()
                      if r.ok and not parameters(self.explorer.operations[key].path) for _, v in leaves(r.data))
         finding = Finding(op.key, "BOLA", "matcher" if match else "generic", resource, match.via_field if match else hit.attempt.sent[0].field,
-                          hit.reason, hit.leaked, result.version, listed=listed)
+                          hit.reason, hit.leaked, result.version, before=self._before(op.key), listed=listed,
+                          sent=self.target.requests - self.start)
         self.say(f"Broken: {op.key} ({hit.reason})")
         full = next(a for a, who in pairs if not a.attacker and (a.owner, who) == (hit.attempt.owner, hit.attacker))
         reply = hit.owner_reply
@@ -207,6 +223,11 @@ class VersionLoop:
         if not match and not any(r.source and self.explorer.resource_of(r.source.split(" ")[1]) == resource for r in rules):
             finding.resource = self.explorer.resource_of(op.path)  # the link played no part in this repair
         self._keep(finding, rules, result)
+
+    def _before(self, key: str) -> str:
+        if key in self.proven:
+            return "repaired" if self.proven[key].repaired else "found"
+        return "safe" if key in self.refused else ""
 
     def _keep(self, finding: Finding, rules: list[Rule], result: VersionResult) -> None:
         finding.rule = " and ".join(rule.check for rule in rules)
@@ -248,7 +269,8 @@ class VersionLoop:
             rule = Rule(op.key, "role", roles=tuple(self.target.restricted[op.key]), template=f"policy:{result.version}:{op.key}")
             rules = self.responder.accept(op.key, [[rule]], lambda: self._role_outcome(op, self.client).verdict == "blocked"
                                           and self._role_holder_served(op))
-            self._keep(Finding(op.key, "BFLA", "policy", "", "", outcome.reason, [], result.version), rules, result)
+            self._keep(Finding(op.key, "BFLA", "policy", "", "", outcome.reason, [], result.version,
+                               before=self._before(op.key), sent=self.target.requests - self.start), rules, result)
 
     def _role_holder_served(self, op: Operation) -> bool:
         """Someone with the role must still get in. Only reads are tried, and only if the fixture has such a person."""

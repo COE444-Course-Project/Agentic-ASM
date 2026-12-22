@@ -8,7 +8,7 @@ from flask import Flask, jsonify, request
 import httpx
 
 from devlab.app import LATEST, create_app
-from devlab.truth import BROKEN, SAFE_LOOKALIKES
+from devlab.truth import BROKEN, LOST_CHECK, SAFE_LOOKALIKES
 from evolve.attack import Explorer, Judge
 from evolve.guard import Rule, Rules
 from evolve.matching.base import Match
@@ -89,7 +89,7 @@ class LoopCase(unittest.TestCase):
 
 class PracticeShopTests(LoopCase):
     def test_flaws_are_found_repaired_and_stay_repaired_across_versions(self):
-        results = self.loop(RuleMatcher()).run(target(create_app(v)) for v in range(1, LATEST + 1))
+        results = self.loop(RuleMatcher()).run(target(create_app(v)) for v in range(1, 5))
         found = {f.operation: f for r in results for f in r.findings}
         # The odd name ordNum needs the trained Matcher, which the plain rules do not replace.
         self.assertEqual(set(found), set(BROKEN) - {"POST /return-quotes"})
@@ -102,6 +102,19 @@ class PracticeShopTests(LoopCase):
             self.assertGreater(r.normal_use_tried, 5)
         self.assertIn("POST /return-quotes", results[2].not_tried)
 
+    def test_version_that_breaks_repairs_gets_them_back(self):
+        loop = self.loop(RuleMatcher())
+        *_, before, last = loop.run(target(create_app(v)) for v in range(1, LATEST + 1))
+        repaired = set(BROKEN) - {"POST /return-quotes"}
+        self.assertEqual((last.new, last.old_repairs), ([], len(repaired)))
+        self.assertLess(last.old_repairs_held, last.old_repairs)
+        renewed = {f.operation for f in last.findings if f.before == "repaired"}
+        self.assertEqual(len(renewed), last.old_repairs - last.old_repairs_held)
+        self.assertEqual([(f.operation, f.before) for f in last.new_flaws], [(key, "safe") for key in LOST_CHECK])
+        self.assertTrue(all(f.repaired for f in last.findings))
+        self.assertEqual(last.normal_use_served, last.normal_use_tried)
+        self.assertEqual(last.normal_use_tried, before.normal_use_tried)
+
     def test_running_example_extends_the_order_rule_to_invoices(self):
         self.loop(RuleMatcher()).run(target(create_app(v)) for v in (1, 2))
         invoice = next(r for r in Rules(self.rules).read() if r.operation == "GET /invoices/{invoiceId}")
@@ -112,7 +125,7 @@ class PracticeShopTests(LoopCase):
         class Hint:
             def match(self, operations, resources):
                 return [Match(op.key, "order", "ordNum" if "quotes" in op.path else "id", "request", .5, "t") for op in operations]
-        results = self.loop(Hint()).run(target(create_app(v)) for v in range(1, LATEST + 1))
+        results = self.loop(Hint()).run(target(create_app(v)) for v in range(1, 5))
         self.assertEqual({f.operation for r in results for f in r.findings if f.trigger == "matcher"}, {"POST /return-quotes"})
         self.assertEqual({f.operation for r in results for f in r.findings}, set(BROKEN))
         notes = next(f for f in results[3].findings if "notes" in f.operation)

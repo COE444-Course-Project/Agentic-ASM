@@ -1,4 +1,7 @@
-"""The practice API. create_app(3) serves version 3: everything from versions 1 and 2, plus its own additions."""
+"""The practice API. create_app(3) serves version 3: everything from versions 1 and 2, plus its own additions.
+
+Versions 2 to 4 open new ways to old data. Version 5 adds nothing, but breaks earlier repairs and loses a check.
+"""
 from __future__ import annotations
 
 import copy
@@ -6,7 +9,7 @@ import secrets
 
 from flask import Flask, abort, jsonify, request
 
-LATEST = 4
+LATEST = 5
 USERS = {"alice": ("alice-demo", "customer"), "bob": ("bob-demo", "customer"), "auditor": ("auditor-demo", "staff")}
 SEED = {
     "orders": [
@@ -109,6 +112,9 @@ def openapi(version: int) -> dict:
     components = {name: {"type": "object", "properties": dict(fields)} for name, fields in SCHEMAS.items()}
     if version >= 4:
         components["Product"]["properties"]["colour"] = text()  # a harmless change to an existing endpoint
+    if version >= 5:  # version 5 adds nothing. It changes what the repairs of versions 1 to 4 depend on
+        order = components["Order"]["properties"]
+        order["placedBy"] = order.pop("customer")
     return {"openapi": "3.0.3", "info": {"title": "Practice shop", "version": str(version)}, "paths": paths,
             "components": {"schemas": components}}
 
@@ -136,6 +142,10 @@ def create_app(version: int) -> Flask:
     def order(order_id):
         caller()  # signed in, but nobody asks whose order it is
         return find("orders", "id", order_id)
+
+    def shown(row):
+        """An order as the caller sees it. Version 5 gives the owner another name."""
+        return {("placedBy" if version >= 5 and k == "customer" else k): v for k, v in row.items()}
 
     def own(table):
         name = caller()
@@ -182,7 +192,7 @@ def create_app(version: int) -> Flask:
 
     @app.get("/orders/<order_id>")
     def read_order(order_id):
-        return jsonify(order(order_id))
+        return jsonify(shown(order(order_id)))
 
     @app.get("/addresses")
     def addresses():
@@ -239,7 +249,9 @@ def create_app(version: int) -> Flask:
 
         @app.get("/warranties/<warranty_id>")
         def warranty(warranty_id):
-            return jsonify(mine(find("warranties", "id", warranty_id)))
+            caller()
+            found = find("warranties", "id", warranty_id)
+            return jsonify(found if version >= 5 else mine(found))  # version 5 loses the check, and its API file does not show it
 
         @app.get("/reports/revenue")
         def revenue():
@@ -249,11 +261,11 @@ def create_app(version: int) -> Flask:
     if version >= 4:
         @app.get("/v2/orders/<order_id>")
         def read_order_v2(order_id):
-            return jsonify(order=order(order_id))
+            return jsonify(order=shown(order(order_id)))
 
         @app.post("/orders/bulk-status")
         def bulk():
-            return jsonify([order(i) for i in (request.get_json() or {}).get("orderIds", [])])
+            return jsonify([shown(order(i)) for i in (request.get_json() or {}).get("orderIds", [])])
 
         @app.get("/gift-notes")
         def notes():

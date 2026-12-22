@@ -510,8 +510,8 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
     <div data-dpane="versions" id="versions" hidden>
       <p class="mt-lead">Follows one API through its versions. For each version it finds the new endpoints, tries to reach another person's data through them, and adds a rule to the guard in front of the API when that works. A rule stays only if the attack then fails and normal users still get everything they had. This runs on a small practice shop built into the project.</p>
       <form class="mt-form" id="vlForm">
-        <div class="field"><label for="vlMatcher">Matcher</label><select id="vlMatcher"><option value="trained">Rules and trained model</option><option value="rules">Rules only</option><option value="none">Off</option></select></div>
-        <div class="actions"><button class="btn primary" id="vlRun" type="submit">Run 4 versions</button></div>
+        <div class="field"><label for="vlMatcher">Matcher</label><select id="vlMatcher"><option value="rules">Rules only</option><option value="trained">Rules and trained model (experimental)</option><option value="none">Off</option></select></div>
+        <div class="actions"><button class="btn primary" id="vlRun" type="submit">Run 5 versions</button></div>
       </form>
       <p class="lab-status" id="vlStatus" aria-live="polite">Run it with and without the Matcher to see what the Matcher adds.</p>
       <div id="vlResult"></div>
@@ -1053,17 +1053,19 @@ $("#mtExample").onclick = () => mtCompare(async () => ({ example: true }));
 /* ---------------- version loop ---------------- */
 const VL_RULE = { owner_in_reply: "checks the owner named in the reply", owner_of: "looks up whose object it is", in_own_list: "checks the object is in the caller's own list",
   caller_is: "allows only the person named in the address", role: "checks the caller's role" };
+const VL_BEFORE = { "": "", safe: ". An earlier version refused this", found: ". Known, but never repaired", repaired: ". The earlier repair stopped working" };
 function vlStatus(text, err) { const el = $("#vlStatus"); el.textContent = text; el.classList.toggle("err", !!err); }
 function renderVersions(d) {
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const finding = f => `<article class="finding"><div class="finding-head"><code>${esc(f.operation)}</code>${f.trigger === "matcher" ? '<span class="kind-tag">Only the Matcher found this</span>' : ""}</div>
-    <p>${esc(f.reason[0].toUpperCase() + f.reason.slice(1))}${f.listed ? " (this person's lists also show the object, so check that it is not shared on purpose)" : ""}. ${f.rule ? `Repaired: the guard ${f.rule.split(" and ").map(r => VL_RULE[r]).join(" and ")}.` : '<b class="t-unclear">Not repaired: no rule passed the checks.</b>'}</p></article>`;
+    <p>${esc(f.reason[0].toUpperCase() + f.reason.slice(1))}${VL_BEFORE[f.before]}${f.listed ? " (this person's lists also show the object, so check that it is not shared on purpose)" : ""}. ${f.rule ? `Repaired: the guard ${f.rule.split(" and ").map(r => VL_RULE[r]).join(" and ")}.` : '<b class="t-unclear">Not repaired: no rule passed the checks.</b>'}</p></article>`;
   $("#vlResult").innerHTML = d.versions.map(v => `<div class="fgroup"><h3>Version ${esc(v.version)} <span class="muted">${count(v.new.length, "new endpoint", "new endpoints")}</span></h3>
-    <p class="muted">${v.old_repairs ? `${v.old_repairs_held} of ${count(v.old_repairs, "earlier repair", "earlier repairs")} still ${v.old_repairs_held === 1 ? "holds" : "hold"}. ` : ""}Normal use: ${v.normal_use_served} of ${v.normal_use_tried} requests served through the guard.</p>
+    <p class="muted">${v.old_repairs ? `${v.old_repairs_held} of ${count(v.old_repairs, "earlier repair", "earlier repairs")} still ${v.old_repairs_held === 1 ? "holds" : "hold"}. ${v.old_repairs_held < v.old_repairs ? `${v.old_repairs_leaking} let the attack through again, and ${v.old_repairs - v.old_repairs_held - v.old_repairs_leaking} locked the owner out. ` : ""}` : ""}Normal use: ${v.normal_use_served} of ${v.normal_use_tried} requests served through the guard.</p>
     ${v.findings.map(finding).join("")}
     ${Object.entries(v.unclear).map(([key, why]) => `<article class="finding"><div class="finding-head"><code>${esc(key)}</code></div><p><b class="t-unclear">Not decided:</b> ${esc(why)}.</p></article>`).join("")}</div>`).join("");
-  const found = d.versions.flatMap(v => v.findings), missed = d.versions.flatMap(v => v.not_tried);
-  vlStatus(`Matcher: ${d.matcher}. ${count(found.length, "broken endpoint", "broken endpoints")} found, ${found.filter(f => f.rule).length} repaired. ${count(missed.length, "endpoint was", "endpoints were")} not attacked, because nothing in ${missed.length === 1 ? "it" : "them"} was seen to name a person's object.`);
+  const all = d.versions.flatMap(v => v.findings), found = all.filter(f => f.before === "" || f.before === "safe"), again = all.filter(f => f.before === "repaired");
+  const missed = [...new Set(d.versions.flatMap(v => v.not_tried))].filter(key => !all.some(f => f.operation === key));
+  vlStatus(`Matcher: ${d.matcher}. ${count(found.length, "broken endpoint", "broken endpoints")} found, ${found.filter(f => f.rule).length} repaired. ${again.length ? `${count(again.length, "repair", "repairs")} broke later, ${again.filter(f => f.rule).length} made again. ` : ""}${count(missed.length, "endpoint was", "endpoints were")} not attacked, because nothing in ${missed.length === 1 ? "it" : "them"} was seen to name a person's object.`);
 }
 $("#vlForm").onsubmit = async e => {
   e.preventDefault();

@@ -1,7 +1,7 @@
 """Follow an API through its versions: find new endpoints, attack them, repair them with the guard, re-check old repairs.
 
-  python run_versions.py                                   # the practice shop, versions 1 to 4
-  python run_versions.py --matcher none                    # the same without the Matcher, to compare
+  python run_versions.py                                   # the practice shop, versions 1 to 5
+  python run_versions.py --matcher trained                 # the same with the trained model, to compare
   python run_versions.py --fixture devlab/vampi.json --url http://localhost:5002
   python run_versions.py --serve 9000                      # afterwards, keep the repaired practice shop running
 
@@ -79,18 +79,21 @@ def run(targets, matcher_name: str, folder: Path, say) -> tuple[list[VersionResu
     return results, loop
 
 
+BEFORE = {"": "", "safe": " (an earlier version refused this)", "found": " (known, never repaired)",
+          "repaired": " (old repair broke)"}
 SHOWN = " (this person's lists also show the object, so check that it is not shared on purpose)"
 
 
 def summary(name: str, matcher: str, results: list[VersionResult]) -> str:
     lines = [f"# {name}: {len(results)} version{'s' if len(results) != 1 else ''}", "", f"Matcher: {matcher}", "",
-             "| Version | New endpoints | Flaws found | Repaired | Old repairs still holding | Normal use served | Requests |",
-             "|---|---|---|---|---|---|---|"]
+             "| Version | New endpoints | New flaws | Repaired | Old repairs still holding | Made again | Normal use served | Requests |",
+             "|---|---|---|---|---|---|---|---|"]
     for r in results:
-        lines.append(f"| {r.version} | {len(r.new)} | {len(r.findings)} | {sum(f.repaired for f in r.findings)} | "
-                     f"{r.old_repairs_held} of {r.old_repairs} | {r.normal_use_served} of {r.normal_use_tried} | {r.requests} |")
+        lost = f" ({r.old_repairs_leaking} leaking)" if r.old_repairs_leaking else ""
+        lines.append(f"| {r.version} | {len(r.new)} | {len(r.new_flaws)} | {sum(f.repaired for f in r.new_flaws)} | "
+                     f"{r.old_repairs_held} of {r.old_repairs}{lost} | {sum(f.repaired for f in r.findings if f.before == 'repaired')} | {r.normal_use_served} of {r.normal_use_tried} | {r.requests} |")
     lines += ["", "| Version | Broken endpoint | What happened | Found by | Repair |", "|---|---|---|---|---|"]
-    lines += [f"| {r.version} | `{f.operation}` | {f.reason}{SHOWN if f.listed else ''} | {f.trigger} | {f.rule or '**none found**'} |"
+    lines += [f"| {r.version} | `{f.operation}` | {f.reason}{BEFORE[f.before]}{SHOWN if f.listed else ''} | {f.trigger} | {f.rule or '**none found**'} |"
               for r in results for f in r.findings]
     unclear = [(r.version, key, why) for r in results for key, why in r.unclear.items()]
     if unclear:
@@ -107,7 +110,8 @@ def new_folder(label: str) -> Path:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--matcher", choices=("none", "rules", "trained"), default="trained")
+    parser.add_argument("--matcher", choices=("none", "rules", "trained"), default="rules",
+                        help="trained adds our text model. It is experimental: it has not been tested on links checked by people")
     parser.add_argument("--fixture", type=Path, help="who can sign in to your API, and how. See devlab/fixture.json")
     parser.add_argument("--url", action="append", default=[], help="one address per version, oldest first")
     parser.add_argument("--serve", type=int, metavar="PORT", help="keep the guard running in front of the last version")

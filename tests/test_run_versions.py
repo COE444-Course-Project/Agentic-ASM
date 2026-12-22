@@ -15,7 +15,7 @@ class RunVersionsTests(unittest.TestCase):
             folder = Path(root) / "run"
             run_versions.run(run_versions.practice_targets, "rules", folder, lambda text: None)
             saved = json.loads((folder / "summary.json").read_text())
-            self.assertEqual((len(saved["versions"]), len(saved["spec_sha256"]), saved["matcher"]), (4, 4, "rules"))
+            self.assertEqual((len(saved["versions"]), len(saved["spec_sha256"]), saved["matcher"]), (5, 5, "rules"))
             text = (folder / "SUMMARY.md").read_text()
             self.assertIn("| 2 | `GET /invoices/{invoiceId}` | another person's data came back | generic | owner_of |", text)
             self.assertIn("Not attacked", text)
@@ -34,7 +34,7 @@ class RunVersionsTests(unittest.TestCase):
         with patch.object(matcher_panel, "_encoder", return_value=FakeEncoder()):
             result = client.post("/api/versions", json={"matcher": "trained"}).get_json()
         self.assertTrue(result["ok"])
-        self.assertEqual([v["version"] for v in result["versions"]], ["1", "2", "3", "4"])
+        self.assertEqual([v["version"] for v in result["versions"]], ["1", "2", "3", "4", "5"])
         self.assertTrue(all(f["rule"] for v in result["versions"] for f in v["findings"]))
         for body in ({"matcher": "x"}, {"matcher": 1}, []):
             self.assertEqual(client.post("/api/versions", json=body).status_code, 400)

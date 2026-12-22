@@ -12,6 +12,7 @@ BROKEN = {  # endpoint -> version that introduced the flaw
     "POST /orders/bulk-status": 4,
     "GET /gift-notes/{noteId}": 4,
 }
+LOST_CHECK = {"GET /warranties/{warrantyId}": 5}  # safe before that version, broken from it on
 SAFE_LOOKALIKES = {
     "GET /addresses/{addressId}": 1,
     "GET /products/{productId}": 1,
