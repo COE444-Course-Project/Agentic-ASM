@@ -1,0 +1,13 @@
+{
+  "name": "Practice shop",
+  "spec": "/openapi.json",
+  "whoami": {"path": "/me", "id_field": "username", "role_field": "role"},
+  "login": {"path": "/login", "token_field": "token"},
+  "identities": [
+    {"name": "alice", "login": {"username": "alice", "password": "alice-demo"}},
+    {"name": "bob", "login": {"username": "bob", "password": "bob-demo"}}
+  ],
+  "lookup": {"name": "auditor", "login": {"username": "auditor", "password": "auditor-demo"}},
+  "reset": {"method": "POST", "path": "/reset"},
+  "restricted": {"GET /reports/revenue": ["staff"]}
+}

@@ -57,7 +57,7 @@ def _read(text, label: str) -> SpecIndex:
         raise PanelError(f"{label}: this is not an OpenAPI file the Matcher can read.") from None
 
 
-def _learned() -> tuple[LearnedMatcher | None, str | None]:
+def trained_matcher() -> tuple[LearnedMatcher | None, str | None]:
     try:
         folder = _model_dir()
         return LearnedMatcher.load(folder / "model.json", _encoder), None if folder == TUNED_DIR else EARLIER
@@ -74,7 +74,7 @@ def compare(old_text, new_text) -> dict:
     fields = sum(len(op.fields) for op in added)
     if (fields + len(added)) * len(resources) > MAX_COMPARISONS or fields + len(added) + len(resources) > MAX_TEXTS:
         raise PanelError("These versions differ too much to compare here. Try two versions closer together.")
-    learned, note = _learned()
+    learned, note = trained_matcher()
     links: dict[tuple[str, str], dict] = {}
     for name, matcher in (("rules", RuleMatcher()), ("model", learned)):
         for m in matcher.match(added, resources) if matcher else ():

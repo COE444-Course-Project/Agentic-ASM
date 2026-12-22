@@ -1,0 +1,129 @@
+"""Follow an API through its versions: find new endpoints, attack them, repair them with the guard, re-check old repairs.
+
+  python run_versions.py                                   # the practice shop, versions 1 to 4
+  python run_versions.py --matcher none                    # the same without the Matcher, to compare
+  python run_versions.py --fixture devlab/vampi.json --url http://localhost:5002
+  python run_versions.py --serve 9000                      # afterwards, keep the repaired practice shop running
+
+Only run it against an API you are allowed to attack: it reads, changes and resets data there.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict
+from datetime import datetime
+import hashlib
+import json
+import logging
+from pathlib import Path
+import subprocess
+
+import httpx
+
+from evolve.guard import Guard
+from evolve.matching.hybrid import RulesThen
+from evolve.matching.rules import RuleMatcher
+from evolve.spec_index import SpecError
+from evolve.target import Target, TargetError
+from evolve.version_loop import VersionLoop, VersionResult
+
+ROOT = Path(__file__).resolve().parent
+PRACTICE = ROOT / "devlab" / "fixture.json"
+
+
+def practice_targets(log):
+    from devlab.app import LATEST, create_app
+    for version in range(1, LATEST + 1):
+        client = httpx.Client(transport=httpx.WSGITransport(create_app(version)), base_url="http://practice-shop")
+        yield Target(json.loads(PRACTICE.read_text()), client, log)
+
+
+def real_targets(fixture: Path, urls: list[str], log):
+    for url in urls:
+        yield Target(json.loads(Path(fixture).read_text()), httpx.Client(base_url=url, timeout=20), log)
+
+
+def choose_matcher(name: str):
+    """(matcher, what was really used). Falls back to the rules when the trained model is not on this computer."""
+    if name == "none":
+        return None, "none"
+    if name == "trained":
+        from gui.matcher_panel import trained_matcher
+        learned, note = trained_matcher()
+        if learned:
+            learned.threshold = 0.0  # the loop limits guesses per endpoint instead, as the matcher gate does
+            return RulesThen(RuleMatcher(), learned), f"rules, then trained ({learned.model['version']})"
+        return RuleMatcher(), f"rules only. {note}"
+    return RuleMatcher(), "rules"
+
+
+def run(targets, matcher_name: str, folder: Path, say) -> tuple[list[VersionResult], VersionLoop]:
+    """Run the loop and save everything needed to check it later."""
+    folder.mkdir(parents=True)
+    matcher, used = choose_matcher(matcher_name)
+    loop = VersionLoop(folder / "rules.json", matcher, say)
+    specs, name, results = [], "", []
+    with (folder / "requests.jsonl").open("w", encoding="utf-8") as record:
+        for target in targets(lambda entry: record.write(json.dumps(entry) + "\n")):
+            name = target.name
+            results.append(loop.version(target))
+            specs.append(hashlib.sha256(json.dumps(target.spec(), sort_keys=True).encode()).hexdigest())
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    (folder / "summary.json").write_text(json.dumps({
+        "target": name, "matcher": used, "code_commit": commit, "spec_sha256": specs,
+        "versions": [asdict(r) for r in results]}, indent=2))
+    (folder / "SUMMARY.md").write_text(summary(name, used, results))
+    return results, loop
+
+
+def summary(name: str, matcher: str, results: list[VersionResult]) -> str:
+    lines = [f"# {name}: {len(results)} version{'s' if len(results) != 1 else ''}", "", f"Matcher: {matcher}", "",
+             "| Version | New endpoints | Flaws found | Repaired | Old repairs still holding | Normal use served | Requests |",
+             "|---|---|---|---|---|---|---|"]
+    for r in results:
+        lines.append(f"| {r.version} | {len(r.new)} | {len(r.findings)} | {sum(f.repaired for f in r.findings)} | "
+                     f"{r.old_repairs_held} of {r.old_repairs} | {r.normal_use_served} of {r.normal_use_tried} | {r.requests} |")
+    lines += ["", "| Version | Broken endpoint | What happened | Found by | Repair |", "|---|---|---|---|---|"]
+    lines += [f"| {r.version} | `{f.operation}` | {f.reason} | {f.trigger} | {f.rule or '**none found**'} |"
+              for r in results for f in r.findings]
+    unclear = [(r.version, key, why) for r in results for key, why in r.unclear.items()]
+    if unclear:
+        lines += ["", "Not decided, so not counted as safe:", ""] + [f"- version {v}, `{key}`: {why}" for v, key, why in unclear]
+    skipped = [f"`{key}`" for r in results for key in r.not_tried]
+    if skipped:
+        lines += ["", f"Not attacked, because they name nobody's object: {', '.join(dict.fromkeys(skipped))}"]
+    return "\n".join(lines) + "\n"
+
+
+def new_folder(label: str) -> Path:
+    return ROOT / "runs" / f"{datetime.now():%Y-%m-%d_%H-%M-%S}_versions-{label}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--matcher", choices=("none", "rules", "trained"), default="trained")
+    parser.add_argument("--fixture", type=Path, help="who can sign in to your API, and how. See devlab/fixture.json")
+    parser.add_argument("--url", action="append", default=[], help="one address per version, oldest first")
+    parser.add_argument("--serve", type=int, metavar="PORT", help="keep the guard running in front of the last version")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if bool(args.fixture) != bool(args.url):
+        parser.error("--fixture and --url go together")
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    folder = args.output or new_folder("practice" if not args.fixture else args.fixture.stem)
+    targets = (lambda log: real_targets(args.fixture, args.url, log)) if args.fixture else practice_targets
+    try:
+        _, loop = run(targets, args.matcher, folder, lambda text: print(text, flush=True))
+    except (TargetError, SpecError, OSError, ValueError) as exc:
+        raise SystemExit(f"Stopped: {exc}")
+    print(f"\n{(folder / 'SUMMARY.md').read_text()}\nSaved in {folder}")
+    if args.serve:
+        from werkzeug.serving import make_server
+        loop.target.log = lambda entry: None
+        print(f"The guard is running at http://127.0.0.1:{args.serve}. Press Ctrl+C to stop.", flush=True)
+        guard = Guard(loop.target, loop.explorer.operations.values(), loop.rules)
+        make_server("127.0.0.1", args.serve, guard, threaded=True).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

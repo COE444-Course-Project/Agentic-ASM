@@ -1,0 +1,13 @@
+{
+  "name": "VAmPI",
+  "spec": "/openapi.json",
+  "whoami": {"path": "/me", "id_field": "data.username", "role_field": "data.admin"},
+  "login": {"path": "/users/v1/login", "token_field": "auth_token"},
+  "identities": [
+    {"name": "name1", "login": {"username": "name1", "password": "pass1"}},
+    {"name": "name2", "login": {"username": "name2", "password": "pass2"}}
+  ],
+  "lookup": {"name": "admin", "login": {"username": "admin", "password": "pass1"}},
+  "reset": {"method": "GET", "path": "/createdb"},
+  "restricted": {"GET /users/v1/_debug": ["True"], "DELETE /users/v1/{username}": ["True"]}
+}

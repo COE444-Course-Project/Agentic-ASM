@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,7 @@ from core import state_store as store  # noqa: E402
 from core.lab_checks import assess, PATH as LAB_PATH  # noqa: E402
 from core.metrics import write_loop_report  # noqa: E402
 from gui import matcher_panel  # noqa: E402
+import run_versions  # noqa: E402
 
 MAX_LLM_SAMPLE = 50  # a hard ceiling on the dashboard's "LLM-sampled checks" field -- see run_dashboard_round
 LOOP_LIMITS = {"rounds": (1, 20), "grow_per_round": (0, 50), "drift": (0, 20), "llm_sample": (0, MAX_LLM_SAMPLE)}
@@ -260,6 +262,26 @@ def api_matcher_compare():
     except matcher_panel.PanelError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return jsonify({"ok": True, **result})
+
+
+versions_lock = threading.Lock()
+
+
+@app.post("/api/versions")
+def api_versions():
+    """Run the version loop on the built-in practice shop. It runs inside this process and touches nothing else."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get("matcher") not in ("none", "rules", "trained"):
+        return jsonify({"ok": False, "error": "Choose a Matcher setting"}), 400
+    if not versions_lock.acquire(blocking=False):
+        return jsonify({"ok": False, "error": "The practice shop is already running. Wait for it to finish."}), 409
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            run_versions.run(run_versions.practice_targets, body["matcher"], Path(folder) / "run", lambda text: None)
+            saved = json.loads((Path(folder) / "run" / "summary.json").read_text())
+    finally:
+        versions_lock.release()
+    return jsonify({"ok": True, "matcher": saved["matcher"], "versions": saved["versions"]})
 
 
 @app.post("/api/run")

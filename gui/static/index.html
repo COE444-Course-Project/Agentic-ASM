@@ -240,7 +240,7 @@ table.surface { width: 100%; border-collapse: collapse; }
 .mt-form .field input { width: 300px; padding: 0 var(--space-2); line-height: 36px; font-size: var(--text-sm); }
 .mt-form input::file-selector-button { font: inherit; font-weight: 500; color: var(--accent-text); background: var(--fascia); border: 0;
   border-radius: var(--radius-control); padding: 0 var(--space-3); margin-right: var(--space-2); line-height: 28px; cursor: pointer; }
-#mtResult, #mtFacts { margin-top: var(--space-6); }
+#mtResult, #mtFacts, #vlResult { margin-top: var(--space-6); }
 .mt-links { list-style: none; margin-top: var(--space-2); }
 .mt-links li { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; padding: var(--space-1) 0; overflow-wrap: anywhere; }
 .log { list-style: none; max-height: 420px; overflow-y: auto; }
@@ -487,6 +487,7 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
       <button class="tab" role="tab" aria-selected="true" data-detail="findings">Findings<span class="count-chip" id="cFind"></span></button>
       <button class="tab" role="tab" aria-selected="false" data-detail="surface">Attack surface<span class="count-chip" id="cSurf"></span></button>
       <button class="tab" role="tab" aria-selected="false" data-detail="matcher">Matcher</button>
+      <button class="tab" role="tab" aria-selected="false" data-detail="versions">Version loop</button>
       <button class="tab" role="tab" aria-selected="false" data-detail="log">Live log</button>
     </div>
     <div data-dpane="findings" id="findings"></div>
@@ -504,6 +505,15 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
       <p class="lab-status" id="mtStatus" aria-live="polite">Choose two OpenAPI files of the same API (JSON or YAML, up to 2 MB each), or try the example.</p>
       <div id="mtResult"></div>
       <div class="fgroup" id="mtFacts" hidden><h3>How far to trust the model</h3><p class="mt-lead" id="mtFactsText"></p></div>
+    </div>
+    <div data-dpane="versions" id="versions" hidden>
+      <p class="mt-lead">Follows one API through its versions. For each version it finds the new endpoints, tries to reach another person's data through them, and adds a rule to the guard in front of the API when that works. A rule stays only if the attack then fails and normal users still get everything they had. This runs on a small practice shop built into the project.</p>
+      <form class="mt-form" id="vlForm">
+        <div class="field"><label for="vlMatcher">Matcher</label><select id="vlMatcher"><option value="trained">Rules and trained model</option><option value="rules">Rules only</option><option value="none">Off</option></select></div>
+        <div class="actions"><button class="btn primary" id="vlRun" type="submit">Run 4 versions</button></div>
+      </form>
+      <p class="lab-status" id="vlStatus" aria-live="polite">Run it with and without the Matcher to see what the Matcher adds.</p>
+      <div id="vlResult"></div>
     </div>
     <div data-dpane="log" hidden><ol class="log" id="log"></ol></div>
   </section>
@@ -1038,6 +1048,30 @@ $("#mtExample").onclick = () => mtCompare(async () => ({ example: true }));
   $("#mtFactsText").textContent = `On links the rules would miss, from API providers it had never seen, the trained model scored ${f.model_score.toFixed(2)} out of 1. Adding up the same clues without any training scored ${f.untrained_score.toFixed(2)}, and comparing the wording alone scored ${f.similarity_score.toFixed(2)}. The answers for that check were generated automatically from the API files. ${gate}`;
   $("#mtFacts").hidden = false;
 })();
+
+/* ---------------- version loop ---------------- */
+const VL_RULE = { owner_in_reply: "checks the owner named in the reply", owner_of: "looks up whose object it is", in_own_list: "checks the object is in the caller's own list",
+  caller_is: "allows only the person named in the address", role: "checks the caller's role" };
+function vlStatus(text, err) { const el = $("#vlStatus"); el.textContent = text; el.classList.toggle("err", !!err); }
+function renderVersions(d) {
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const finding = f => `<article class="finding"><div class="finding-head"><code>${esc(f.operation)}</code>${f.trigger === "matcher" ? '<span class="kind-tag">Only the Matcher found this</span>' : ""}</div>
+    <p>${esc(f.reason[0].toUpperCase() + f.reason.slice(1))}. ${f.rule ? `Repaired: the guard ${VL_RULE[f.rule]}.` : '<b class="t-unclear">Not repaired: no rule passed the checks.</b>'}</p></article>`;
+  $("#vlResult").innerHTML = d.versions.map(v => `<div class="fgroup"><h3>Version ${esc(v.version)} <span class="muted">${count(v.new.length, "new endpoint", "new endpoints")}</span></h3>
+    <p class="muted">${v.old_repairs ? `${v.old_repairs_held} of ${count(v.old_repairs, "earlier repair", "earlier repairs")} still ${v.old_repairs_held === 1 ? "holds" : "hold"}. ` : ""}Normal use: ${v.normal_use_served} of ${v.normal_use_tried} requests served through the guard.</p>
+    ${v.findings.map(finding).join("")}</div>`).join("");
+  const found = d.versions.flatMap(v => v.findings), missed = d.versions.flatMap(v => v.not_tried);
+  vlStatus(`Matcher: ${d.matcher}. ${count(found.length, "broken endpoint", "broken endpoints")} found, ${found.filter(f => f.rule).length} repaired. ${count(missed.length, "endpoint was", "endpoints were")} not attacked, because nothing in ${missed.length === 1 ? "it" : "them"} was seen to name a person's object.`);
+}
+$("#vlForm").onsubmit = async e => {
+  e.preventDefault();
+  const button = $("#vlRun");
+  button.disabled = true;
+  vlStatus("Running. This takes a few seconds.");
+  try { renderVersions(await post("/api/versions", { matcher: $("#vlMatcher").value })); }
+  catch (err) { $("#vlResult").innerHTML = ""; vlStatus(err.message, true); }
+  finally { button.disabled = false; }
+};
 
 /* ---------------- console ---------------- */
 let runStartedAt = 0;
