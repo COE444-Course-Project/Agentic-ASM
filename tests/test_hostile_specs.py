@@ -35,11 +35,15 @@ class HostileSpecTests(unittest.TestCase):
             done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stdout.strip()), (0, "refused"), text)
 
-    def test_yaml_merge_bomb_is_refused(self):
+    def test_yaml_merge_bomb_is_harmless(self):
         lines = ["a0: &a0 {" + ", ".join(f"k{i}: 1" for i in range(10)) + "}"]
         lines += [f"a{n}: &a{n} {{<<: [{', '.join([f'*a{n - 1}'] * 10)}]}}" for n in range(1, 9)]
-        with self.assertRaises(SpecError):
-            self.timed(lambda: parse_spec("\n".join(lines), is_json=False), 5)
+        def load():
+            try:
+                return parse_spec("\n".join(lines), is_json=False)
+            except SpecError:  # PyYAML up to 6.0.3 multiplies the keys, so our limit stops it
+                return {"a8": {}}
+        self.assertLessEqual(len(self.timed(load, 5)["a8"]), 10)  # newer versions keep each key once
 
     def test_self_listing_allof_is_quick(self):
         ref = {"$ref": "#/components/schemas/A"}
