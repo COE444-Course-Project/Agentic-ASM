@@ -235,6 +235,13 @@ def index():
     return Response(html, mimetype="text/html")
 
 
+@app.get("/agents")
+def agents_page():
+    """A separate page (mint, not purple) for the agentic loop, kept apart from the static-rules dashboard."""
+    html = (Path(__file__).parent / "static" / "agents.html").read_text(encoding="utf-8")
+    return Response(html, mimetype="text/html")
+
+
 @app.get("/fonts/<path:name>")
 def fonts(name):
     return send_from_directory(Path(__file__).parent / "static" / "fonts", name, max_age=86400)
@@ -280,6 +287,24 @@ def api_versions():
     try:
         with tempfile.TemporaryDirectory() as folder:
             run_versions.run(run_versions.practice_targets, body["matcher"], Path(folder) / "run", lambda text: None)
+            saved = json.loads((Path(folder) / "run" / "summary.json").read_text())
+    except (TargetError, SpecError, OSError, ValueError) as exc:
+        return jsonify({"ok": False, "error": f"The run stopped: {exc}"}), 500
+    finally:
+        versions_lock.release()
+    return jsonify({"ok": True, "matcher": saved["matcher"], "versions": saved["versions"]})
+
+
+@app.post("/api/agents")
+def api_agents():
+    """Run the full agentic loop on the practice shop: a local model proposes at every step,
+    the deterministic checks verify. Separate from /api/versions, which is the static-rules baseline."""
+    if not versions_lock.acquire(blocking=False):
+        return jsonify({"ok": False, "error": "A run is already in progress. Wait for it to finish."}), 409
+    try:
+        agents = run_versions.build_agents()[1]
+        with tempfile.TemporaryDirectory() as folder:
+            run_versions.run(run_versions.practice_targets, "agent", Path(folder) / "run", lambda text: None, agents=agents)
             saved = json.loads((Path(folder) / "run" / "summary.json").read_text())
     except (TargetError, SpecError, OSError, ValueError) as exc:
         return jsonify({"ok": False, "error": f"The run stopped: {exc}"}), 500

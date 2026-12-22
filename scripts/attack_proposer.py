@@ -54,3 +54,78 @@ class ModelProposer:
             if isinstance(item, dict) and isinstance(item.get("field"), str) and isinstance(item.get("resource"), str):
                 picks.append(Pick(item["field"], item["resource"]))
         return picks
+
+
+def _chat_json(prompt: str, model: str, base_url: str, timeout: float):
+    """One JSON reply from the local model, or None if it cannot be reached or parsed."""
+    try:
+        reply = httpx.post(f"{base_url}/api/chat", timeout=timeout, json={
+            "model": model, "stream": False, "format": "json",
+            "messages": [{"role": "user", "content": prompt}]}).json()
+        data = json.loads(reply["message"]["content"])
+        return data if isinstance(data, dict) else None
+    except (httpx.HTTPError, KeyError, ValueError):
+        return None
+
+
+_RULE_PROMPT = """You repair a broken-authorization flaw by proposing a guard rule.
+The rule decides, for each request, whether the caller owns the object named in it.
+
+Flaw: {operation}  (resource: {resource})
+The attack placed an id in: {sent}
+The owner's reply contains fields: {reply_fields}
+Endpoints that show an object and its owner: {sources}
+
+Choose from these checks:
+- owner_in_reply: the reply names the owner in a field (GET only). Give "field".
+- owner_of: fetch the object from a source endpoint and read its owner. Give "where","field","source","result".
+- in_own_list: the id must appear in the caller's own list. Give "where","field","source","result".
+- caller_is: the sent value is the caller's own identity. Give "where","field".
+
+Reply as JSON: {{"rules": [{{"check": "...", "where": "...", "field": "...", "source": "...", "result": "..."}}]}}
+Offer the most likely rules first. Use only fields and endpoints named above."""
+
+
+class RuleModelProposer:
+    """Defender: asks the local model for candidate guard rules."""
+
+    def __init__(self, model: str = MODEL, base_url: str = OLLAMA, timeout: float = 60.0):
+        self.model, self.base_url, self.timeout = model, base_url, timeout
+
+    def propose(self, context: dict):
+        from evolve.agents.defender import RuleSpec
+        data = _chat_json(_RULE_PROMPT.format(
+            operation=context["operation"], resource=context["resource"], sent=context["sent"],
+            reply_fields=context["reply_fields"], sources=context["sources"]), self.model, self.base_url, self.timeout)
+        specs = []
+        for item in (data or {}).get("rules", []):
+            if isinstance(item, dict) and isinstance(item.get("check"), str):
+                specs.append(RuleSpec(item["check"], item.get("where", ""), item.get("field", ""),
+                                      item.get("source", ""), item.get("result", "")))
+        return specs
+
+
+_ROUTE_PROMPT = """A flaw that exposed the resource "{resource}" was just repaired.
+Name any other endpoint below that could reach the same resource through a different field.
+
+Endpoints: {endpoints}
+
+Reply as JSON: {{"routes": [{{"operation": "<METHOD /path>", "field": "<field>"}}]}}
+Use only endpoints and fields from the list. Reply with {{"routes": []}} if none fits."""
+
+
+class RouteModelProposer:
+    """Bypass hunter: asks the local model for other routes to a repaired resource."""
+
+    def __init__(self, model: str = MODEL, base_url: str = OLLAMA, timeout: float = 60.0):
+        self.model, self.base_url, self.timeout = model, base_url, timeout
+
+    def propose(self, resource: str, endpoints: list[dict]):
+        from evolve.agents.bypass import Route
+        data = _chat_json(_ROUTE_PROMPT.format(resource=resource, endpoints=endpoints),
+                          self.model, self.base_url, self.timeout)
+        routes = []
+        for item in (data or {}).get("routes", []):
+            if isinstance(item, dict) and isinstance(item.get("operation"), str) and isinstance(item.get("field"), str):
+                routes.append(Route(item["operation"], item["field"], resource))
+        return routes

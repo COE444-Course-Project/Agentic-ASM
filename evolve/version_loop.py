@@ -11,6 +11,8 @@ from evolve.attack import Attempt, Explorer, Judge, Outcome, leaves, parameters
 from evolve.guard import Guard, Rule, Rules
 from evolve.matching.base import Match, Matcher
 from evolve.repair import Responder, proposals
+from evolve.agents.defender import candidates as agent_candidates
+from evolve.agents.bypass import routes as bypass_routes
 from evolve.resources import build_resources
 from evolve.spec_index import Operation, SpecIndex, index_spec
 from evolve.target import Target
@@ -74,8 +76,9 @@ def surface(old: SpecIndex | None, new: SpecIndex) -> tuple[list[Operation], lis
 
 class VersionLoop:
     def __init__(self, rules_path: Path, matcher: Matcher | None, on_step: Callable[[str], None] = lambda text: None,
-                 connect: Callable[[Guard], httpx.Client] | None = None):
+                 connect: Callable[[Guard], httpx.Client] | None = None, agents=None):
         self.rules, self.matcher, self.say = Rules(rules_path), matcher, on_step
+        self.agents = agents  # the four model-driven agents, or None for the rule-only baseline
         self.connect = connect or (lambda guard: httpx.Client(transport=httpx.WSGITransport(guard), base_url="http://guard"))
         self.rules.write([])
         self.previous: SpecIndex | None = None
@@ -113,6 +116,8 @@ class VersionLoop:
             return (op.key not in fresh, not any(m.resource in exposed for m in found), -max((m.score for m in found), default=0))
         for op in sorted(check, key=urgency):
             self._check(op, links.get(op.key, []), result)
+        if self.agents:
+            self._hunt_bypasses(index, result)
         fixed_by_the_api = {op.key for op in broken_again} & set(result.passed)
         if fixed_by_the_api:  # the API now checks this itself, so an old rule that gets in the way can go
             self.rules.write([r for r in self.rules.read() if r.operation not in fixed_by_the_api])
@@ -130,6 +135,28 @@ class VersionLoop:
         self.say(f"Version {index.version}: {len(new)} new flaws, {sum(f.repaired for f in new)} repaired; "
                  f"{sum(f.repaired for f in renewed)} of {len(renewed)} broken repairs made again")
         return result
+
+    def _hunt_bypasses(self, index: SpecIndex, result: VersionResult) -> None:
+        """After each repair, let the bypass agent name other endpoints that reach the same
+        resource. Each is attacked and judged like any endpoint, so a bypass is reported only
+        when another person's data truly comes back, and then repaired like any other flaw."""
+        for resource in sorted({f.resource for f in self.proven.values() if f.repaired and f.resource}):
+            for match in bypass_routes(self.agents.bypass, resource, index.operations):
+                op = self.explorer.operations.get(match.operation)
+                if not op or match.operation in self.proven or self._signs_in(op) \
+                        or match.operation in self.target.shared or match.operation in self.target.restricted:
+                    continue
+                pairs = self._pairs(op, match)
+                outcomes = [self.judge.run(a, who) for a, who in pairs]
+                hit = next((o for o in outcomes if o.verdict == "violated"), None)
+                if not hit:
+                    continue
+                for bucket in (result.passed, result.not_tried):
+                    while match.operation in bucket:
+                        bucket.remove(match.operation)
+                result.unclear.pop(match.operation, None)
+                self.say(f"Bypass found: {op.key} reaches {resource} another way")
+                self._found(op, match, [match], pairs, hit, result)
 
     def _signs_in(self, op: Operation) -> bool:
         return op.path == self.target.fixture.get("login", {}).get("path")
@@ -183,9 +210,10 @@ class VersionLoop:
             return self._check_role(op, result)
         generic = self._pairs(op, None)
         tries = [(None, generic)] if generic else []
-        for match in links:
+        extra = self.agents.attacker.links(op, list(self.resources.values())) if self.agents else []
+        for match in [*links, *extra]:
             pairs = self._pairs(op, match)
-            if pairs and all(pairs != other for _, other in tries):  # only what the plain check would not send
+            if pairs and all(pairs != other for _, other in tries):  # only what is not already queued
                 tries.append((match, pairs))
         if not tries:
             result.not_tried.append(op.key)
@@ -218,8 +246,10 @@ class VersionLoop:
         self.say(f"Broken: {op.key} ({hit.reason})")
         full = next(a for a, who in pairs if not a.attacker and (a.owner, who) == (hit.attempt.owner, hit.attacker))
         reply = hit.owner_reply
-        rules = self.responder.repair(pairs, proposals(self.explorer, self.explorer.current(full), reply, resource),
-                                      f"{resource}:{result.version}:{op.key}")
+        here = self.explorer.current(full)
+        cands = (agent_candidates(self.agents.defender, self.explorer, here, reply, resource) if self.agents
+                 else proposals(self.explorer, here, reply, resource))
+        rules = self.responder.repair(pairs, cands, f"{resource}:{result.version}:{op.key}")
         if not match and not any(r.source and self.explorer.resource_of(r.source.split(" ")[1]) == resource for r in rules):
             finding.resource = self.explorer.resource_of(op.path)  # the link played no part in this repair
         self._keep(finding, rules, result)

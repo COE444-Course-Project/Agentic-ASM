@@ -64,11 +64,25 @@ def choose_matcher(name: str):
     return RuleMatcher(), "rules"
 
 
-def run(targets, matcher_name: str, folder: Path, say) -> tuple[list[VersionResult], VersionLoop]:
+def build_agents():
+    """The four model-driven agents, each verified by the loop's deterministic checks."""
+    from evolve.agents.attacker import AgentAttacker, AgentMatcher
+    from evolve.agents.bundle import Agents
+    from scripts.attack_proposer import ModelProposer, RouteModelProposer, RuleModelProposer, MODEL
+    mapper = AgentMatcher(ModelProposer())
+    agents = Agents(mapper=mapper, attacker=AgentAttacker(ModelProposer()),
+                    defender=RuleModelProposer(), bypass=RouteModelProposer())
+    return mapper, agents, f"four agents, local model {MODEL}"
+
+
+def run(targets, matcher_name: str, folder: Path, say, agents=None) -> tuple[list[VersionResult], VersionLoop]:
     """Run the loop and save everything needed to check it later."""
     folder.mkdir(parents=True)
-    matcher, used = choose_matcher(matcher_name)
-    loop = VersionLoop(folder / "rules.json", matcher, say)
+    if agents is not None:
+        matcher, used = agents.mapper, "four agents"
+    else:
+        matcher, used = choose_matcher(matcher_name)
+    loop = VersionLoop(folder / "rules.json", matcher, say, agents=agents)
     specs, name, results = [], "", []
     with (folder / "requests.jsonl").open("w", encoding="utf-8") as record:
         for target in targets(lambda entry: record.write(json.dumps(entry) + "\n")):
@@ -122,15 +136,19 @@ def main():
     parser.add_argument("--fixture", type=Path, help="who can sign in to your API, and how. See research/devlab/fixture.json")
     parser.add_argument("--url", action="append", default=[], help="one address per version, oldest first")
     parser.add_argument("--serve", type=int, metavar="PORT", help="keep the guard running in front of the last version")
+    parser.add_argument("--agents", action="store_true",
+                        help="run the full agentic loop: a local model proposes at every step, the checks verify")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if bool(args.fixture) != bool(args.url):
         parser.error("--fixture and --url go together")
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
-    folder = args.output or new_folder("practice" if not args.fixture else args.fixture.stem)
+    label = "agents" if args.agents else ("practice" if not args.fixture else args.fixture.stem)
+    folder = args.output or new_folder(label)
     targets = (lambda log: real_targets(args.fixture, args.url, log)) if args.fixture else practice_targets
+    agents = build_agents()[1] if args.agents else None
     try:
-        _, loop = run(targets, args.matcher, folder, lambda text: print(text, flush=True))
+        _, loop = run(targets, args.matcher, folder, lambda text: print(text, flush=True), agents=agents)
     except (TargetError, SpecError, OSError, ValueError) as exc:
         raise SystemExit(f"Stopped: {exc}")
     print(f"\n{(folder / 'SUMMARY.md').read_text()}\nSaved in {folder}")

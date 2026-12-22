@@ -62,3 +62,26 @@ class AgentMatcher:
                     seen.add(key)
                     found.append(Match(op.key, pick.resource, pick.field, "request", self.score, self.version))
         return ranked(found)
+
+
+class AgentAttacker:
+    """The attacker proper: given an endpoint and the mapper's links, the model proposes
+    the requests to try. Each proposal is one more field-to-resource link, grounded and
+    judged exactly like the mapper's, so it can only ever find a leak, never claim one."""
+
+    version = "agent-attacker-requests-1"
+
+    def __init__(self, proposer: Proposer, score: float = 0.4):
+        self.proposer = proposer
+        self.score = score
+
+    def links(self, op: Operation, resources: list[Resource]) -> list[Match]:
+        known = {r.id for r in resources}
+        fields = {f.json_path for f in op.fields if f.location in ("path", "query", "body")}
+        found, seen = [], set()
+        for pick in self.proposer.propose(op, sorted(known)):
+            key = (pick.field, pick.resource)
+            if pick.field in fields and pick.resource in known and key not in seen:
+                seen.add(key)
+                found.append(Match(op.key, pick.resource, pick.field, "request", self.score, self.version))
+        return ranked(found)
