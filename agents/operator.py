@@ -8,7 +8,7 @@ A module is either:
   - "deterministic": a plain function making a direct HTTP call -- the
     "insecure by design" checks that need no reasoning at all, or
   - "llm": a short ReAct agent (LangGraph + Ollama) mission driven through
-    the same MCP `http_request` tool used by smoke_agent.py.
+    the same MCP `http_request` tool used by scripts/smoke_agent.py.
 
 Every module's verdict is graded from the actual tool-call transcript or
 HTTP response, never from the model's own prose summary -- a small local

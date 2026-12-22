@@ -3,9 +3,12 @@ import argparse
 import asyncio
 import json
 from pathlib import Path
+import sys
 
-from orchestrator import run_defender_round
-from run_attacker import _guard_target
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so the project folders can be imported
+
+from core.orchestrator import run_defender_round
+from scripts.run_attacker import _guard_target
 
 
 def main():

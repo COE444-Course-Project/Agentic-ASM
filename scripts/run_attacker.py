@@ -7,9 +7,9 @@ real attacker<->defender loop can be added later without touching this
 file's structure.
 
 Usage:
-    .venv/bin/python3 run_attacker.py --target http://localhost:5002
-    .venv/bin/python3 run_attacker.py --target http://localhost:5002 --rounds 3
-    .venv/bin/python3 run_attacker.py --target http://localhost:5002 --skip-llm
+    .venv/bin/python3 scripts/run_attacker.py --target http://localhost:5002
+    .venv/bin/python3 scripts/run_attacker.py --target http://localhost:5002 --rounds 3
+    .venv/bin/python3 scripts/run_attacker.py --target http://localhost:5002 --skip-llm
 
 Then browse the results live: .venv/bin/python3 gui/server.py
 """
@@ -18,12 +18,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+from pathlib import Path
 import sys
 from urllib.parse import urlparse
 
 import httpx
 
-import orchestrator
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so the project folders can be imported
+
+from core import orchestrator
 from agents import operator
 from core import state_store as store
 

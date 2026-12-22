@@ -21,7 +21,7 @@ through, and rolls back if anything fails. A separate reassessment then confirms
 
 ```bash
 docker compose -f compose.lab.yml up -d --build        # the growing lab
-.venv/bin/python run_loop.py --rounds 5 --grow 5 --drift 1 --seed 444
+.venv/bin/python scripts/run_loop.py --rounds 5 --grow 5 --drift 1 --seed 444
 ```
 
 | round | collections | new exposure | regressions | found | verified fixed | open after | legitimate checks | seconds |
@@ -86,7 +86,7 @@ attacked mostly by LLM modules.
 
 ```mermaid
 flowchart LR
-    UI["run_attacker.py<br/>gui/server.py"] -- "VAmPI" --> S["Scout"] --> P["Planner"] --> O["Operator"]
+    UI["scripts/run_attacker.py<br/>gui/server.py"] -- "VAmPI" --> S["Scout"] --> P["Planner"] --> O["Operator"]
     UI -- "lab" --> C["lab_checks"] -. "optional" .-> LO["lab_operator"]
     O --> ST[("state/")]
     C --> ST
@@ -166,7 +166,7 @@ python3 -m venv .venv
 cd ../VAmPI && docker compose up -d && cd ../agentic-asm
 curl localhost:5001/createdb && curl localhost:5002/createdb   # once, after first boot
 
-.venv/bin/python3 run_attacker.py --target http://localhost:5002
+.venv/bin/python3 scripts/run_attacker.py --target http://localhost:5002
 .venv/bin/python3 gui/server.py            # → http://localhost:8765
 ```
 
@@ -181,7 +181,7 @@ curl localhost:5001/createdb && curl localhost:5002/createdb   # once, after fir
 open http://localhost:8765                  # Assess once → Run assessment, or Closed loop → Start loop
 
 # or run the CLI instead of/alongside the GUI, same shared state/:
-docker compose run --rm agent python3 run_attacker.py --target http://vampi-vulnerable:5000 --rounds 3
+docker compose run --rm agent python3 scripts/run_attacker.py --target http://vampi-vulnerable:5000 --rounds 3
 
 docker compose down                         # stop everything
 ```
@@ -189,10 +189,10 @@ docker compose down                         # stop everything
 Quick check for either option, with no LLM needed:
 
 ```bash
-.venv/bin/python3 run_attacker.py --target http://localhost:5002 --skip-llm
+.venv/bin/python3 scripts/run_attacker.py --target http://localhost:5002 --skip-llm
 ```
 
-`smoke_agent.py` is an early MCP wiring check and isn't part of this pipeline.
+`scripts/smoke_agent.py` is an early MCP wiring check and isn't part of this pipeline.
 
 ## The growing lab
 
@@ -309,7 +309,7 @@ admin check for V1. It covers every collection, every round, in milliseconds and
 per collection.
 
 ```bash
-.venv/bin/python run_lab_assessment.py --target http://localhost:8000
+.venv/bin/python scripts/run_lab_assessment.py --target http://localhost:8000
 ```
 
 The dashboard's **Assess once** tab does the same. Choose **Auto-detect API**, **VAmPI attacker** or **Custom API
@@ -370,13 +370,13 @@ mkdir -p lab-policy
 docker compose -f compose.lab.yml up -d --build
 
 # Assess as Alice and Bob; no Ollama needed
-.venv/bin/python run_lab_assessment.py --target http://localhost:8000
+.venv/bin/python scripts/run_lab_assessment.py --target http://localhost:8000
 
 # Preview the proposed fixes
-.venv/bin/python run_defender.py --target http://localhost:8000
+.venv/bin/python scripts/run_defender.py --target http://localhost:8000
 
 # Apply and verify them
-.venv/bin/python run_defender.py --target http://localhost:8000 \
+.venv/bin/python scripts/run_defender.py --target http://localhost:8000 \
   --apply --policy-file lab-policy/policy.json
 ```
 
@@ -411,10 +411,10 @@ VAmPI fixes are preview-only.
 
 ## The closed loop
 
-`run_loop.py`, or **Start loop** in the dashboard, repeats grow → discover → attack → defend → verify:
+`scripts/run_loop.py`, or **Start loop** in the dashboard, repeats grow → discover → attack → defend → verify:
 
 ```bash
-.venv/bin/python run_loop.py --rounds 5 --grow 5 --drift 1 --seed 444
+.venv/bin/python scripts/run_loop.py --rounds 5 --grow 5 --drift 1 --seed 444
 ```
 
 | option | meaning | limit |
@@ -453,7 +453,7 @@ that legitimate use still works.
 - **Round scoreboard:** Found, Fixed, New exposure, Regressions and totals.
 - **Lab controls** has the growth settings, and **Guide** explains every term.
 
-Design records: [`PRODUCT.md`](PRODUCT.md), [`JOURNEY.md`](JOURNEY.md), [`DESIGN.md`](DESIGN.md).
+Design records: [`docs/PRODUCT.md`](docs/PRODUCT.md), [`docs/JOURNEY.md`](docs/JOURNEY.md), [`docs/DESIGN.md`](docs/DESIGN.md).
 
 <details>
 <summary><b>Watch growth without attacking</b></summary>
@@ -461,14 +461,14 @@ Design records: [`PRODUCT.md`](PRODUCT.md), [`JOURNEY.md`](JOURNEY.md), [`DESIGN
 With the dashboard running, start a discovery-only watcher:
 
 ```bash
-.venv/bin/python run_scout.py --target http://localhost:8000 --interval 5
+.venv/bin/python scripts/run_scout.py --target http://localhost:8000 --interval 5
 ```
 
 Or in Docker:
 
 ```bash
 docker compose build agent
-docker compose run --rm --no-deps agent python3 run_scout.py \
+docker compose run --rm --no-deps agent python3 scripts/run_scout.py \
   --target http://growing-api:8000 --interval 5
 ```
 
@@ -504,7 +504,7 @@ This runs one full sequence on the live lab, without Ollama: watch it grow, asse
 3. Record the experiment:
 
    ```bash
-   .venv/bin/python run_live.py --target http://localhost:8000 \
+   .venv/bin/python scripts/run_live.py --target http://localhost:8000 \
      --observe-seconds 25 --apply --policy-file lab-policy/policy.json
    ```
 
@@ -515,14 +515,14 @@ This runs one full sequence on the live lab, without Ollama: watch it grow, asse
 <summary><b>Run the stages one by one</b></summary>
 
 ```bash
-.venv/bin/python run_lab_assessment.py --target http://localhost:8000
-.venv/bin/python run_defender.py --target http://localhost:8000
-.venv/bin/python run_defender.py --target http://localhost:8000 \
+.venv/bin/python scripts/run_lab_assessment.py --target http://localhost:8000
+.venv/bin/python scripts/run_defender.py --target http://localhost:8000
+.venv/bin/python scripts/run_defender.py --target http://localhost:8000 \
   --apply --policy-file lab-policy/policy.json
-.venv/bin/python run_lab_assessment.py --target http://localhost:8000
+.venv/bin/python scripts/run_lab_assessment.py --target http://localhost:8000
 ```
 
-The second command previews the fixes and the third applies them. These update the dashboard, but only `run_live.py`
+The second command previews the fixes and the third applies them. These update the dashboard, but only `scripts/run_live.py`
 creates this kind of run folder and summary. Past round totals stay as they were.
 
 </details>
@@ -572,7 +572,7 @@ does compare against known labels.
 
 ```bash
 .venv/bin/python -m pip install -r requirements.txt -r lab/requirements.txt
-.venv/bin/python run_harness.py --output reports/lab-validation.json
+.venv/bin/python scripts/run_harness.py --output reports/lab-validation.json
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
@@ -592,7 +592,7 @@ containers, scenarios or dashboard history.
 
 ```bash
 # Larger run; the timeout must be longer than the growth time
-.venv/bin/python run_harness.py --collections 20 --growth-seconds 0.1 \
+.venv/bin/python scripts/run_harness.py --collections 20 --growth-seconds 0.1 \
   --timeout 15 --seed 445 --output reports/lab-validation-20.json
 ```
 
@@ -621,15 +621,23 @@ arbitrary vulnerability discovery, unlimited scale, LLM reasoning quality or sou
 ## Project layout
 
 ```
-agents/          scout, planner, operator (VAmPI), lab_operator (LLM sample), watcher, analyst, responder
-core/            lab checks and policy, template catalog, metrics, shared state store, VAmPI setup
-lab/             the growing FastAPI lab (its own Dockerfile and requirements)
-gui/             the dashboard: Flask server + one self-contained index.html
-tools/           the MCP http_request server the LLM agents call
-tests/           unittest suites for the lab, templates, defender, loop, dashboard and metrics
-runs/            recorded live runs with raw evidence
-orchestrator.py  attacker and defender rounds
-run_*.py         entry points: attacker, lab assessment, defender, live, loop, scout, harness
+The system
+  agents/        scout, planner, operator (VAmPI), lab_operator (LLM sample), watcher, analyst, responder
+  core/          orchestrator (attacker, defender and loop rounds), lab checks and policy, templates, metrics, state
+  gui/           the dashboard: Flask server + one self-contained index.html
+  lab/           the growing FastAPI lab (its own Dockerfile and requirements)
+  tools/         the MCP http_request server the LLM agents call
+
+Running and testing it
+  scripts/       every command: run_attacker, run_defender, run_loop, run_live, run_scout, run_harness,
+                 run_lab_assessment, smoke_agent. Run them from this folder.
+  tests/         unittest suites
+  runs/          recorded live runs with raw evidence
+
+Documents
+  docs/          product and design records
+  docs/course/   final report and presentations
+  docs/design/   dashboard design history (mocks and reviews)
 ```
 
 ## Contributing
@@ -641,7 +649,7 @@ run_*.py         entry points: attacker, lab assessment, defender, live, loop, s
 ## Team
 
 COE444 course project, Team 1, American University of Sharjah. The final report is
-[`COE444-Agentic-ASM-Final-Report-Team1.docx`](COE444-Agentic-ASM-Final-Report-Team1.docx).
+[`COE444-Agentic-ASM-Final-Report-Team1.docx`](docs/course/COE444-Agentic-ASM-Final-Report-Team1.docx).
 
 <a href="https://github.com/COE444-Course-Project/Agentic-ASM/graphs/contributors"><img src="https://contrib.rocks/image?repo=COE444-Course-Project/Agentic-ASM" alt="Contributors to Agentic ASM"></a>
 

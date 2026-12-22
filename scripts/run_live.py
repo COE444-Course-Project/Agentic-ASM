@@ -1,6 +1,6 @@
 """Record one live growth observation, assessment, defense and reassessment.
 
-A single pass; run_loop.py repeats rounds. The target's growth timer remains untouched.
+A single pass; scripts/run_loop.py repeats rounds. The target's growth timer remains untouched.
 """
 import argparse
 import asyncio
@@ -12,12 +12,15 @@ import time
 from zoneinfo import ZoneInfo
 
 import httpx
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so the project folders can be imported
 
 from agents import scout
 from core.lab_checks import assess, PATH
 from core.metrics import metrics
-from orchestrator import run_defender_round
-from run_attacker import _guard_target
+from core.orchestrator import run_defender_round
+from scripts.run_attacker import _guard_target
 
 
 def snapshot(client):
@@ -52,7 +55,7 @@ def write_summary(folder, data):
              f"Target: `{data['target']}`", "", "## Procedure", "",
              "Observed a running API's growth, performed one deterministic two-user assessment, "
              "applied the supported operation-specific authorization policies, and independently reassessed. This is a "
-             "single pass (see run_loop.py for repeated rounds). Existing policies and scenario history were retained.", "",
+             "single pass (see scripts/run_loop.py for repeated rounds). Existing policies and scenario history were retained.", "",
              "## Results", "", "| Metric | Observed value |", "|---|---|"]
     lines.extend(f"| {name} | {value} |" for name, value in rows.items())
     lines.extend(["", "## Results by template", "", "| Type | Tested | Initially vulnerable | Verified repairs |", "|---|---|---|---|"])

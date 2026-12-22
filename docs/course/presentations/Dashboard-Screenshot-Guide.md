@@ -65,7 +65,7 @@ After the API finishes starting, run the assessment:
 
 ```bash
 ASM_STATE_DIR="$DEMO_DIR/lab-state" \
-  .venv/bin/python run_lab_assessment.py --target http://localhost:8001 \
+  .venv/bin/python scripts/run_lab_assessment.py --target http://localhost:8001 \
   > "$DEMO_DIR/assessment-before.json"
 ```
 
@@ -73,7 +73,7 @@ Open [the custom lab dashboard](http://localhost:8766). Capture a **VULNERABLE**
 
 ```bash
 ASM_STATE_DIR="$DEMO_DIR/lab-state" \
-  .venv/bin/python run_defender.py --target http://localhost:8001 \
+  .venv/bin/python scripts/run_defender.py --target http://localhost:8001 \
   --apply --policy-file "$DEMO_DIR/policy/policy.json" \
   > "$DEMO_DIR/defender.json"
 ```
@@ -84,7 +84,7 @@ For additional independent verification, run another assessment after taking the
 
 ```bash
 ASM_STATE_DIR="$DEMO_DIR/lab-state" \
-  .venv/bin/python run_lab_assessment.py --target http://localhost:8001 \
+  .venv/bin/python scripts/run_lab_assessment.py --target http://localhost:8001 \
   > "$DEMO_DIR/assessment-after.json"
 ```
 
@@ -113,7 +113,7 @@ After startup, begin the discovery watcher:
 
 ```bash
 ASM_STATE_DIR="$DEMO_DIR/lab-state" \
-  .venv/bin/python run_scout.py --target http://localhost:8001 --interval 5
+  .venv/bin/python scripts/run_scout.py --target http://localhost:8001 --interval 5
 ```
 
 1. Capture the **Attack Surface** panel and the discovery log near the beginning.

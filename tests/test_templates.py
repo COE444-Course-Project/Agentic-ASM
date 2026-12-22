@@ -12,7 +12,7 @@ from core.lab_policy import read_policy, write_policy
 from core.template_catalog import TEMPLATES
 from core.template_checks import template_for
 from lab.app import Settings, create_app
-from orchestrator import run_defender_round
+from core.orchestrator import run_defender_round
 
 
 class TemplateTests(unittest.TestCase):

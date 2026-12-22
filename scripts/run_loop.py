@@ -12,10 +12,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so the project folders can be imported
 
 from core.metrics import write_loop_report
-from orchestrator import run_closed_loop
-from run_attacker import _guard_target
+from core.orchestrator import run_closed_loop
+from scripts.run_attacker import _guard_target
 
 
 def main():
