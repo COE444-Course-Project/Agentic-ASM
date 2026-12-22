@@ -40,6 +40,7 @@ from gui import matcher_panel  # noqa: E402
 from evolve.spec_index import SpecError  # noqa: E402
 from evolve.target import TargetError  # noqa: E402
 from scripts import run_versions  # noqa: E402
+from scripts import agentic_targets  # noqa: E402
 
 MAX_LLM_SAMPLE = 50  # a hard ceiling on the dashboard's "LLM-sampled checks" field -- see run_dashboard_round
 LOOP_LIMITS = {"rounds": (1, 20), "grow_per_round": (0, 50), "drift": (0, 20), "llm_sample": (0, MAX_LLM_SAMPLE)}
@@ -295,22 +296,113 @@ def api_versions():
     return jsonify({"ok": True, "matcher": saved["matcher"], "versions": saved["versions"]})
 
 
+# The agentic run streams its progress so the page can show which agent is live. It runs in a
+# background thread; the page polls /api/agents/progress. One run at a time (versions_lock).
+_agents_lock = threading.Lock()
+_agents_run = {"active": False, "target": None, "mode": None, "stage": None,
+               "events": [], "result": None, "error": None, "done": False}
+
+
+def _emit(stage, text):
+    with _agents_lock:
+        if stage:
+            _agents_run["stage"] = stage
+        _agents_run["events"].append({"stage": stage or _agents_run["stage"], "text": text})
+        _agents_run["events"] = _agents_run["events"][-40:]
+
+
+def _wrap_agents(agents):
+    """Make each proposer announce itself as the loop calls it, so the diagram shows the live
+    stage. This shadows the instance method only; evolve/ and the agent classes are untouched."""
+    def tag(obj, method, stage, label):
+        orig = getattr(obj, method)
+
+        def wrapped(*a, **k):
+            first = a[0] if a else None
+            where = getattr(first, "key", "") or (first.get("operation", "") if isinstance(first, dict)
+                                                  else first if isinstance(first, str) else "")
+            _emit(stage, f"{label}{(' · ' + where) if where else ''}")
+            return orig(*a, **k)
+        setattr(obj, method, wrapped)
+
+    tag(agents.mapper, "match", "mapper", "Mapper links the new fields to resources")
+    tag(agents.attacker, "links", "attacker", "Attacker proposes a cross-user request")
+    tag(agents.defender, "propose", "defender", "Defender proposes a guard rule")
+    tag(agents.bypass, "propose", "bypass", "Bypass hunter looks for another route")
+    return agents
+
+
+def _agentic_say(text):
+    low = text.lower()
+    stage = ("reading" if "reading" in low else
+             "verify" if ("broken" in low or "repair" in low or "no safe" in low) else None)
+    _emit(stage, text)
+
+
+def _agentic_worker(name, mode):
+    try:
+        agents = _wrap_agents(run_versions.build_agents()[1]) if mode == "agents" else None
+        matcher = "agent" if mode == "agents" else "rules"
+        with tempfile.TemporaryDirectory() as folder:
+            run_versions.run(lambda log: agentic_targets.make(name, log), matcher,
+                             Path(folder) / "run", _agentic_say, agents=agents)
+            saved = json.loads((Path(folder) / "run" / "summary.json").read_text())
+        with _agents_lock:
+            _agents_run["result"] = {"matcher": saved["matcher"], "versions": saved["versions"], "target": name}
+    except (TargetError, SpecError, OSError, ValueError) as exc:
+        with _agents_lock:
+            _agents_run["error"] = str(exc)
+    except Exception as exc:  # a live target can fail in ways the loop does not model; surface it, don't hang
+        with _agents_lock:
+            _agents_run["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        with _agents_lock:
+            _agents_run.update(active=False, stage="done", done=True)
+        versions_lock.release()
+
+
+@app.get("/api/agents/targets")
+def api_agents_targets():
+    """The targets the agentic loop can run against, and whether each is reachable right now."""
+    out = []
+    for name in agentic_targets.names():
+        t = agentic_targets.TARGETS[name]
+        out.append({"name": name, "label": t["label"], "blurb": t["blurb"],
+                    "needs_container": t["needs_container"], "reachable": agentic_targets.reachable(name),
+                    "start": t.get("start")})
+    return jsonify({"targets": out})
+
+
+@app.get("/api/agents/progress")
+def api_agents_progress():
+    with _agents_lock:
+        return jsonify({k: _agents_run[k] for k in
+                        ("active", "target", "mode", "stage", "events", "result", "error", "done")})
+
+
 @app.post("/api/agents")
 def api_agents():
-    """Run the full agentic loop on the practice shop: a local model proposes at every step,
-    the deterministic checks verify. Separate from /api/versions, which is the static-rules baseline."""
+    """Start the agentic loop against a chosen target, in the background. The page polls
+    /api/agents/progress to drive the diagram and show the result. mode 'rules' runs the same
+    loop with the no-model baseline, for the side-by-side comparison."""
+    body = request.get_json(silent=True) or {}
+    name = body.get("target", "practice")
+    mode = body.get("mode", "agents")
+    if name not in agentic_targets.names():
+        return jsonify({"ok": False, "error": "Unknown target"}), 400
+    if mode not in ("agents", "rules"):
+        return jsonify({"ok": False, "error": "mode must be agents or rules"}), 400
+    if not agentic_targets.reachable(name):
+        t = agentic_targets.TARGETS[name]
+        return jsonify({"ok": False, "error": f"{t['label']} is not reachable at {t['url']}. "
+                        f"Start it, then try again:  {t.get('start', '')}"}), 503
     if not versions_lock.acquire(blocking=False):
         return jsonify({"ok": False, "error": "A run is already in progress. Wait for it to finish."}), 409
-    try:
-        agents = run_versions.build_agents()[1]
-        with tempfile.TemporaryDirectory() as folder:
-            run_versions.run(run_versions.practice_targets, "agent", Path(folder) / "run", lambda text: None, agents=agents)
-            saved = json.loads((Path(folder) / "run" / "summary.json").read_text())
-    except (TargetError, SpecError, OSError, ValueError) as exc:
-        return jsonify({"ok": False, "error": f"The run stopped: {exc}"}), 500
-    finally:
-        versions_lock.release()
-    return jsonify({"ok": True, "matcher": saved["matcher"], "versions": saved["versions"]})
+    with _agents_lock:
+        _agents_run.update(active=True, target=name, mode=mode, stage="reading",
+                           events=[], result=None, error=None, done=False)
+    threading.Thread(target=_agentic_worker, args=(name, mode), daemon=True).start()
+    return jsonify({"ok": True, "target": name, "mode": mode})
 
 
 @app.post("/api/run")

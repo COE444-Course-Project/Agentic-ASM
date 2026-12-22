@@ -1,0 +1,12 @@
+{
+  "name": "Growing API lab",
+  "spec": "/openapi.json",
+  "whoami": {"path": "/__whoami__", "id_field": "id", "role_field": "role"},
+  "login": {"path": "/auth/login", "token_field": "access_token", "scheme": "Bearer"},
+  "identities": [
+    {"name": "alice", "login": {"username": "alice", "password": "lab-password"}},
+    {"name": "bob", "login": {"username": "bob", "password": "lab-password"}}
+  ],
+  "lookup": {"name": "admin", "login": {"username": "admin", "password": "lab-password"}},
+  "reset": {"method": "POST", "path": "/admin/reset"}
+}

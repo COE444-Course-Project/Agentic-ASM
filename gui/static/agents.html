@@ -498,12 +498,22 @@ h2, .ag-stage .heading { text-wrap: balance; }
 
     <div class="run-panel">
       <div class="actions">
-        <button class="btn primary" id="runBtn" type="button">Run the agentic loop</button>
-        <span class="muted" id="runStatus">Runs on the built-in practice shop.</span>
+        <div class="field">
+          <label for="targetSel">Target</label>
+          <select id="targetSel"><option value="practice">Practice shop</option></select>
+        </div>
+        <div class="field">
+          <label for="modeSel">Brain</label>
+          <select id="modeSel">
+            <option value="agents">Four agents (model)</option>
+            <option value="rules">Rules baseline (no model)</option>
+          </select>
+        </div>
+        <button class="btn primary" id="runBtn" type="button">Run the loop</button>
+        <span class="muted" id="runStatus">Pick a target and run.</span>
       </div>
-      <p class="run-note">Asks a local language model (Ollama) at every step, so this takes a few minutes and needs the
-        model running. If no model answers, the agents simply propose nothing and the loop falls back to what the
-        deterministic checks alone can find.</p>
+      <p class="run-note" id="targetNote">The diagram follows the real run: the live agent lights up, the token
+        travels to the checks, and the caption says what it proposed and whether the checks kept it.</p>
     </div>
 
     <div id="result"></div>
@@ -526,6 +536,8 @@ const VL_BEFORE = { "": "", safe: ". An earlier version refused this", found: ".
 
 /* ---- the self-running loop demonstration, in the dashboard's station/ring/sweep language ---- */
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let live = false, liveTimer = null, seen = new Set(), lastLive = -1;  // live = a real run is driving the diagram
+const STAGE_INDEX = { mapper: 0, attacker: 1, defender: 2, bypass: 3 };
 const POS = [[150,42],[228,120],[150,198],[72,120]];
 const EDGE = [[150,100],[184,120],[150,140],[116,120]];  // the core's side facing each station, so the token never covers the label
 const AGENTS = [
@@ -563,8 +575,9 @@ function moveToken(from, to, ms) {
 const wait = ms => new Promise(r => setTimeout(r, REDUCED ? 0 : ms));
 async function runDemo() {
   const kept = new Set();
-  while (true) {
+  while (!live) {
     for (let k = 0; k < 4; k++) {
+      if (live) return;
       const a = AGENTS[k];
       setStations(k, kept);
       say(a.who, a.line);
@@ -611,12 +624,76 @@ function render(d) {
   const all = d.versions.flatMap(v => v.findings), found = all.filter(f => f.before === "" || f.before === "safe");
   status(`Done. ${count(found.length, "broken endpoint", "broken endpoints")} found, ${found.filter(f => f.rule).length} repaired by the agents.`);
 }
+/* target picker: load the targets and show whether each is running */
+const TARGETS_INFO = {};
+function label(name) { return (TARGETS_INFO[name] || {}).label || name; }
+async function loadTargets() {
+  let d; try { d = await (await fetch("/api/agents/targets")).json(); } catch (e) { return; }
+  const sel = $("#targetSel"); sel.innerHTML = "";
+  d.targets.forEach(t => {
+    TARGETS_INFO[t.name] = t;
+    const o = document.createElement("option");
+    o.value = t.name; o.textContent = t.label + (t.reachable ? "" : " — not running");
+    sel.appendChild(o);
+  });
+  sel.onchange = updateNote; updateNote();
+}
+function updateNote() {
+  const t = TARGETS_INFO[$("#targetSel").value]; if (!t) return;
+  $("#targetNote").textContent = t.blurb + (!t.reachable && t.start ? "  Start it first:  " + t.start : "");
+  status(t.reachable ? "Ready." : t.label + " isn't running yet.");
+}
+loadTargets();
+
+/* drive the diagram from the real run's live stage */
+const STAGE_TEXT = { reading: "Reading the API", verify: "Checks", mapper: "Mapper", attacker: "Attacker", defender: "Defender", bypass: "Bypass hunter", done: "Done" };
+function driveLive(p) {
+  const last = p.events && p.events.length ? p.events[p.events.length - 1].text : "";
+  const stage = p.stage;
+  if (stage in STAGE_INDEX) {
+    const k = STAGE_INDEX[stage];
+    if (lastLive >= 0 && lastLive !== k) seen.add(lastLive);
+    lastLive = k;
+    setStations(k, seen);
+    say(AGENTS[k].who, esc(last || AGENTS[k].who + " is proposing."));
+    moveToken(POS[k], EDGE[k], 400);
+  } else if (stage === "verify") {
+    setStations(lastLive >= 0 ? lastLive : -1, seen);
+    $("#token").classList.remove("show");
+    const v = $("#verify"); v.style.opacity = 1; v.classList.remove("live"); void v.offsetWidth; v.classList.add("live");
+    setTimeout(() => { v.style.opacity = 0; }, 820);
+    say("Checks", esc(last || "The deterministic checks verify the proposal."));
+  } else if (stage === "reading") {
+    setStations(-1, seen); $("#token").classList.remove("show");
+    say("Reading the API", esc(last || "Reading the endpoints and resources."));
+  } else if (stage === "done") {
+    setStations(-1, new Set([0, 1, 2, 3])); $("#token").classList.remove("show");
+  }
+}
+function pollLive() {
+  liveTimer = setInterval(async () => {
+    let p; try { p = await (await fetch("/api/agents/progress")).json(); } catch (e) { return; }
+    driveLive(p);
+    if (!p.done) status(`Running on ${label(p.target)} — ${STAGE_TEXT[p.stage] || p.stage || "working"}…`);
+    if (p.done) {
+      clearInterval(liveTimer); live = false; $("#runBtn").disabled = false;
+      if (p.error) { $("#result").innerHTML = ""; status(p.error, true); }
+      else if (p.result) { render(p.result); }
+      setTimeout(() => { if (!live) { seen = new Set(); lastLive = -1; runDemo(); } }, 600);
+    }
+  }, 500);
+}
 $("#runBtn").onclick = async () => {
-  const b = $("#runBtn"); b.disabled = true;
-  status("Running. The local model is proposing at every step; this takes a few minutes.");
-  try { render(await post("/api/agents", {})); }
-  catch (err) { $("#result").innerHTML = ""; status(err.message, true); }
-  finally { b.disabled = false; }
+  const target = $("#targetSel").value, mode = $("#modeSel").value;
+  $("#runBtn").disabled = true; $("#result").innerHTML = "";
+  status(`Starting on ${label(target)}…`);
+  try {
+    await post("/api/agents", { target, mode });
+    live = true; seen = new Set(); lastLive = -1;   // hand the diagram to the live run
+  } catch (err) {
+    status(err.message, true); $("#runBtn").disabled = false; return;
+  }
+  pollLive();
 };
 </script>
 </body>
