@@ -60,6 +60,13 @@ class SpecIndexTests(unittest.TestCase):
         op = only(doc_with({"requestBody": {"content": {"application/json": {"schema": schema}}}, "responses": {}}))
         self.assertEqual((len(op.fields), op.truncated), (MAX_FIELDS, True))
 
+    def test_arrays_do_not_use_up_depth(self):
+        schema = {"properties": {"last": {"type": "string"}}}
+        for name in "dcba":
+            schema = {"properties": {name: {"type": "array", "items": schema}}}
+        op = only(doc_with({"requestBody": {"content": {"application/json": {"schema": schema}}}, "responses": {}}))
+        self.assertIn("last", {f.name for f in op.fields})
+
     def test_unusable_documents_raise(self):
         for doc in (None, [], {}, {"paths": {}}, {"paths": {"/a": {"summary": "x"}}}):
             with self.assertRaises(SpecError):

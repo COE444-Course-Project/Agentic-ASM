@@ -9,16 +9,16 @@ VERSION = "rules-1"
 
 class RuleMatcher:
     def match(self, operations: list[Operation], resources: list[Resource]) -> list[Match]:
-        return ranked([m for op in operations for r in resources if (m := self._one(op, r))])
+        known = [(r, specific_identifiers(r)) for r in resources]
+        return ranked([m for op in operations for r, specific in known if (m := self._one(op, r, specific))])
 
-    def _one(self, op: Operation, resource: Resource) -> Match | None:
+    def _one(self, op: Operation, resource: Resource, specific: set[str]) -> Match | None:
         def hit(via, signal):
             return Match(op.key, resource.id, via, signal, 1.0, VERSION)
 
         for literal, parameter in path_resources(op.path):
             if resource_key(literal) == resource.id:
                 return hit(parameter, "path")
-        specific = specific_identifiers(resource)
         for f in op.fields:
             if id_target(f.name) == resource.id or "".join(tokens(f.name)) in specific:
                 return hit(f.json_path, signal_for(f))

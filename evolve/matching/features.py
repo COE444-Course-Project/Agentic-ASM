@@ -25,7 +25,8 @@ class CachedEncoder:
     def warm(self, texts) -> None:
         missing = sorted({t for t in texts if t not in self.cache})
         if missing:
-            self.cache.update(zip(missing, self.encoder.encode(missing)))
+            # A lone surrogate from a broken spec would crash the tokenizer.
+            self.cache.update(zip(missing, self.encoder.encode([t.encode("utf-8", "replace").decode() for t in missing])))
 
     def similarity(self, a: str, b: str) -> float:
         self.warm((a, b))

@@ -3,6 +3,7 @@ from functools import lru_cache
 import re
 
 ID_WORDS = {"id", "ids", "uuid", "guid", "key", "identifier", "number", "ref"}
+MAX_NAME = 300  # splitting is quadratic on long runs of capitals
 GENERIC = {"id", "ids", "uuid", "guid", "key", "identifier", "number", "ref", "name", "slug", "code", "value"}
 WRAPPER_WORDS = {"response", "request", "dto", "model", "schema", "output", "input", "out", "in", "create",
                  "update", "read", "public", "list", "collection", "result", "body", "payload"}
@@ -25,7 +26,7 @@ def _split(name: str) -> tuple[str, ...]:
 
 
 def tokens(name: str) -> list[str]:
-    return list(_split(str(name)))
+    return list(_split(str(name)[:MAX_NAME]))
 
 
 def resource_key(name: str) -> str:

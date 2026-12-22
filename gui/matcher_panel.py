@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 import threading
 
@@ -14,9 +15,11 @@ from evolve.version_diff import added_operations
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models" / "m0"
 GATE_RESULT = ROOT / "results" / "m0" / "gate.json"
+RULES_ONLY = "The trained model is not available here, so these links come from rules only. "
 EXAMPLES = Path(__file__).resolve().parent / "examples"
 MAX_BYTES = 2_000_000
-MAX_COMPARISONS = 100_000  # field and resource combinations; keeps one click to a few seconds
+MAX_COMPARISONS = 100_000  # field and resource combinations; with MAX_TEXTS, keeps one click to a few seconds
+MAX_TEXTS = 6_000
 
 _lock = threading.Lock()
 _loaded = {}
@@ -50,15 +53,18 @@ def _learned() -> tuple[LearnedMatcher | None, str | None]:
     try:
         model = json.loads((MODEL_DIR / "model.json").read_text())
         return LearnedMatcher(model, _encoder(model["encoder_revision"])), None
-    except (ImportError, OSError, ValueError):
-        return None, ("The trained model is not available here, so these links come from rules only. "
-                      "Install requirements-ml.txt to turn it on.")
+    except ImportError:
+        return None, RULES_ONLY + "Install requirements-ml.txt to turn it on."
+    except Exception:  # whatever is wrong with the model files, the rules still work
+        logging.getLogger(__name__).exception("matcher model could not be loaded")
+        return None, RULES_ONLY + "Its files could not be loaded; running the training command once downloads them."
 
 
 def compare(old_text, new_text) -> dict:
     old, new = _read(old_text, "Old version"), _read(new_text, "New version")
     added, resources = added_operations(old, new), build_resources(old)
-    if sum(len(op.fields) for op in added) * len(resources) > MAX_COMPARISONS:
+    fields = sum(len(op.fields) for op in added)
+    if (fields + len(added)) * len(resources) > MAX_COMPARISONS or fields + len(added) + len(resources) > MAX_TEXTS:
         raise PanelError("These versions differ too much to compare here. Try two versions closer together.")
     learned, note = _learned()
     links: dict[tuple[str, str], dict] = {}
