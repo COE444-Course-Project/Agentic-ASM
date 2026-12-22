@@ -6,22 +6,24 @@ import math
 from pathlib import Path
 
 from evolve.matching.base import Match, ranked, signal_for
-from evolve.matching.features import (FEATURES, CachedEncoder, Encoder, field_text, operation_text, pair_features,
-                                      resource_text)
+from evolve.matching.features import (FEATURES, TUNED_FEATURES, CachedEncoder, Encoder, field_text, link_text,
+                                      operation_text, pair_features, resource_text)
 from evolve.resources import Resource
 from evolve.spec_index import Operation
 
 
 class LearnedMatcher:
-    def __init__(self, model: dict, encoder: Encoder, threshold: float | None = None):
-        if tuple(model["features"]) != FEATURES:
+    def __init__(self, model: dict, encoder: Encoder, threshold: float | None = None, tuned: Encoder | None = None):
+        if tuple(model["features"]) != (TUNED_FEATURES if tuned else FEATURES):
             raise ValueError("model was trained with different features; retrain it")
+        self.tuned = CachedEncoder(tuned) if tuned else None
         self.model, self.encoder = model, CachedEncoder(encoder)
         self.threshold = model["threshold"] if threshold is None else threshold
 
     @classmethod
-    def load(cls, path: Path, encoder: Encoder, threshold: float | None = None) -> "LearnedMatcher":
-        return cls(json.loads(Path(path).read_text()), encoder, threshold)
+    def load(cls, path: Path, encoder: Encoder, threshold: float | None = None,
+             tuned: Encoder | None = None) -> "LearnedMatcher":
+        return cls(json.loads(Path(path).read_text()), encoder, threshold, tuned)
 
     def probability(self, values: list[float]) -> float:
         m = self.model
@@ -32,10 +34,12 @@ class LearnedMatcher:
     def match(self, operations: list[Operation], resources: list[Resource]) -> list[Match]:
         self.encoder.warm([field_text(f) for op in operations for f in op.fields]
                           + [operation_text(op) for op in operations] + [resource_text(r) for r in resources])
+        if self.tuned:
+            self.tuned.warm([link_text(op, f) for op in operations for f in op.fields] + [resource_text(r) for r in resources])
         found = []
         for op in operations:
             for r in resources:
-                scored = [(self.probability(pair_features(op, f, r, self.encoder)), f) for f in op.fields]
+                scored = [(self.probability(pair_features(op, f, r, self.encoder, self.tuned)), f) for f in op.fields]
                 if scored:
                     score, f = max(scored, key=lambda pair: pair[0])
                     if score >= self.threshold:

@@ -12,8 +12,8 @@ from pathlib import Path
 import random
 
 from evolve.matching.embedding import SentenceEncoder
-from evolve.matching.features import (FEATURES, CachedEncoder, field_text, operation_text, pair_features,
-                                      resource_text)
+from evolve.matching.features import (FEATURES, TUNED_FEATURES, CachedEncoder, field_text, link_text, operation_text,
+                                      pair_features, resource_text)
 from evolve.matching.rules import RuleMatcher
 from evolve.resources import build_resources
 from evolve.spec_index import SpecError, index_spec, load_spec
@@ -61,18 +61,24 @@ def collect(root: Path, seed: int) -> tuple[dict[str, list[Example]], dict]:
     return data, {**counts, "providers_with_examples": {split: len(names) for split, names in providers.items()}}
 
 
-def to_matrix(examples: list[Example], encoder: CachedEncoder) -> tuple[list[list[float]], list[int]]:
+def to_matrix(examples: list[Example], encoder: CachedEncoder,
+              tuned: CachedEncoder | None = None) -> tuple[list[list[float]], list[int]]:
+    if tuned:
+        tuned.warm(t for e in examples for t in (link_text(e.operation, e.field), resource_text(e.resource)))
     encoder.warm(t for e in examples for t in (field_text(e.field), operation_text(e.operation), resource_text(e.resource)))
-    return [pair_features(e.operation, e.field, e.resource, encoder) for e in examples], [e.label for e in examples]
+    return [pair_features(e.operation, e.field, e.resource, encoder, tuned) for e in examples], [e.label for e in examples]
 
 
-def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder, seed: int) -> tuple[dict, dict]:
+def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder, seed: int,
+        tuned: CachedEncoder | None = None) -> tuple[dict, dict]:
+    """With a tuned text model, `train` must be providers it was not tuned on, or its scores look better than they are."""
+    names = TUNED_FEATURES if tuned else FEATURES
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import average_precision_score, precision_recall_curve
     from sklearn.preprocessing import StandardScaler
 
-    x, y = to_matrix(train, encoder)
-    vx, vy = to_matrix(validation, encoder)
+    x, y = to_matrix(train, encoder, tuned)
+    vx, vy = to_matrix(validation, encoder, tuned)
     if len(set(y)) < 2 or len(set(vy)) < 2:
         raise ValueError("training and validation data both need positive and negative examples")
     scaler = StandardScaler().fit(x)
@@ -81,18 +87,20 @@ def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder,
     scores = classifier.predict_proba(scaler.transform(vx))[:, 1].tolist()
     precision, recall, thresholds = precision_recall_curve(vy, scores)
     f1 = [2 * p * r / (p + r) if p + r else 0 for p, r in zip(precision[:-1], recall[:-1])]
-    model = {"version": "learned-1", "features": list(FEATURES), "mean": scaler.mean_.tolist(),
+    model = {"version": "learned-2" if tuned else "learned-1", "features": list(names), "mean": scaler.mean_.tolist(),
              "scale": scaler.scale_.tolist(), "coef": classifier.coef_[0].tolist(),
              "intercept": float(classifier.intercept_[0]),
              "threshold": float(thresholds[max(range(len(f1)), key=f1.__getitem__)])}
-    column = {name: [row[i] for row in vx] for i, name in enumerate(FEATURES)}
+    column = {name: [row[i] for row in vx] for i, name in enumerate(names)}
     compared = {"model": scores, "embedding": [a + b for a, b in zip(column["field_similarity"], column["operation_similarity"])],
                 "untrained_sum": [sum(row) for row in zip(*(column[name] for name in SIMILARITIES))]}
+    if tuned:
+        compared["tuned_text"] = column["tuned_similarity"]
     kept = [i for i, e in enumerate(validation) if not (e.label and rules_find(e))]
     missed = {"links": sum(vy[i] for i in kept)}
     missed.update({name: float(average_precision_score([vy[i] for i in kept], [values[i] for i in kept]))
                    for name, values in compared.items()} if missed["links"] else dict.fromkeys(compared))
-    single = {name: float(average_precision_score(vy, [row[i] for row in vx])) for i, name in enumerate(FEATURES)}
+    single = {name: float(average_precision_score(vy, [row[i] for row in vx])) for i, name in enumerate(names)}
     report = {"validation_average_precision": float(average_precision_score(vy, scores)),
               "embedding_only_average_precision": float(average_precision_score(vy, compared["embedding"])),
               "untrained_sum_average_precision": float(average_precision_score(vy, compared["untrained_sum"])),
@@ -100,12 +108,35 @@ def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder,
               "validation_apis": len({e.api for e in validation}), "one_sided_features": one_sided(x, y),
               "single_feature_average_precision": single,  # shows whether training beats one simple signal
               "validation_by_kind": {}}
+    part = [[values[i] for i in kept] for values in (vy, scores, compared["untrained_sum"])]
+    providers = [validation[i].api.split("/")[0] for i in kept]
+    low, high = provider_interval(*part, providers, seed) if missed["links"] else (None, None)
+    report["gain_over_untrained_sum"] = {"links_missed_by_rules": missed["model"] - missed["untrained_sum"]
+                                         if missed["links"] else None, "low": low, "high": high, "providers": len(set(providers))}
     for kind in sorted({e.kind for e in validation}):
         rows = [i for i, e in enumerate(validation) if e.kind == kind]
         if len({vy[i] for i in rows}) == 2:
             report["validation_by_kind"][kind] = float(
                 average_precision_score([vy[i] for i in rows], [scores[i] for i in rows]))
     return model, report
+
+
+def provider_interval(y: list[int], a: list[float], b: list[float], providers: list[str], seed: int,
+                      rounds: int = 1000) -> tuple[float, float]:
+    """95% interval for how much better a ranks than b. Whole providers are drawn, as links in one API are alike."""
+    import numpy as np
+    from sklearn.metrics import average_precision_score
+
+    y, a, b = np.array(y), np.array(a), np.array(b)
+    rows: dict[str, list[int]] = {}
+    for i, name in enumerate(providers):
+        rows.setdefault(name, []).append(i)
+    blocks, draw, gains = [np.array(r) for r in rows.values()], np.random.default_rng(seed), []
+    for _ in range(rounds):
+        at = np.concatenate([blocks[i] for i in draw.integers(len(blocks), size=len(blocks))])
+        if y[at].any():
+            gains.append(average_precision_score(y[at], a[at]) - average_precision_score(y[at], b[at]))
+    return tuple(float(v) for v in np.percentile(gains, [2.5, 97.5]))
 
 
 def one_sided(x: list[list[float]], y: list[int], least: int = 50) -> list[str]:

@@ -11,6 +11,7 @@ from evolve.spec_index import Field, Operation
 FEATURES = ("token_overlap", "trigram", "name_contains_resource", "is_identifier", "is_generic", "known_identifier",
             "sibling_overlap", "description_mentions", "in_path", "in_query", "in_body",
             "in_response", "field_similarity", "operation_similarity")
+TUNED_FEATURES = (*FEATURES, "tuned_similarity")  # with a text model that was itself trained on links
 
 
 class Encoder(Protocol):
@@ -37,6 +38,12 @@ def field_text(f: Field) -> str:
     return f"{' '.join(tokens(f.name))}. {f.description[:200]}".strip()
 
 
+def link_text(op: Operation, f: Field) -> str:
+    """What the fine-tuned text model reads about a field: the field, its endpoint and its neighbours."""
+    near = ", ".join(" ".join(tokens(s)) for s in f.siblings[:8])
+    return f"{field_text(f)} | {operation_text(op)} | {near}"
+
+
 def resource_text(r: Resource) -> str:
     return f"{' '.join(tokens(r.name))}: {', '.join(' '.join(tokens(n)) for n in r.field_names[:12])}"
 
@@ -54,7 +61,8 @@ def _trigrams(text: str) -> set[str]:
     return {padded[i:i + 3] for i in range(len(padded) - 2)}
 
 
-def pair_features(op: Operation, f: Field, r: Resource, encoder: CachedEncoder) -> list[float]:
+def pair_features(op: Operation, f: Field, r: Resource, encoder: CachedEncoder,
+                  tuned: CachedEncoder | None = None) -> list[float]:
     name, target = tokens(f.name), tokens(r.name)
     joined = "".join(name)
     values = (
@@ -69,5 +77,6 @@ def pair_features(op: Operation, f: Field, r: Resource, encoder: CachedEncoder) 
         f.location == "path", f.location == "query", f.location == "body", f.location == "response",
         encoder.similarity(field_text(f), resource_text(r)),
         encoder.similarity(operation_text(op), resource_text(r)),
+        *(() if tuned is None else (tuned.similarity(link_text(op, f), resource_text(r)),)),
     )
     return [float(v) for v in values]
