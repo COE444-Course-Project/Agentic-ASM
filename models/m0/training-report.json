@@ -1,0 +1,54 @@
+{
+  "validation_average_precision": 0.8355938370908046,
+  "embedding_only_average_precision": 0.5125261907431765,
+  "single_feature_average_precision": {
+    "token_overlap": 0.35447807715112445,
+    "trigram": 0.5050500294218473,
+    "name_contains_resource": 0.31040263854085864,
+    "is_identifier": 0.20470769114746767,
+    "is_generic": 0.18577515083250545,
+    "known_identifier": 0.2332306588307872,
+    "sibling_overlap": 0.2909659179460544,
+    "description_mentions": 0.44270981308965757,
+    "path_mentions": 0.3054720947109733,
+    "in_path": 0.18343940135673822,
+    "in_query": 0.1820551389365005,
+    "in_body": 0.1831515624751793,
+    "in_response": 0.1856567821712547,
+    "field_similarity": 0.5125261907431765,
+    "operation_similarity": 0.429902884785455
+  },
+  "validation_by_kind": {
+    "embedded_object": 0.789104233413461,
+    "hidden_name": 0.8500326658257409,
+    "same_object": 0.8912810089896714
+  },
+  "specs": {
+    "excluded": 0,
+    "too_large": 15,
+    "used": 1273,
+    "gold_untouched": 704,
+    "unusable": 19,
+    "provider_limit": 648
+  },
+  "examples": {
+    "train": {
+      "non_identifier:0": 6863,
+      "same_object:1": 3699,
+      "same_object:0": 13734,
+      "hidden_name:1": 4776,
+      "hidden_name:0": 17793,
+      "embedded_object:1": 5535,
+      "embedded_object:0": 20989
+    },
+    "validation": {
+      "hidden_name:1": 979,
+      "hidden_name:0": 3791,
+      "non_identifier:0": 1486,
+      "embedded_object:1": 997,
+      "embedded_object:0": 3893,
+      "same_object:1": 647,
+      "same_object:0": 2506
+    }
+  }
+}

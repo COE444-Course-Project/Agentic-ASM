@@ -77,9 +77,10 @@ def fit(train: list[Example], validation: list[Example], encoder: CachedEncoder,
              "scale": scaler.scale_.tolist(), "coef": classifier.coef_[0].tolist(),
              "intercept": float(classifier.intercept_[0]),
              "threshold": float(thresholds[max(range(len(f1)), key=f1.__getitem__)])}
-    similarity = FEATURES.index("field_similarity")
+    single = {name: float(average_precision_score(vy, [row[i] for row in vx])) for i, name in enumerate(FEATURES)}
     report = {"validation_average_precision": float(average_precision_score(vy, scores)),
-              "embedding_only_average_precision": float(average_precision_score(vy, [row[similarity] for row in vx])),
+              "embedding_only_average_precision": single["field_similarity"],
+              "single_feature_average_precision": single,  # shows whether training beats one simple signal
               "validation_by_kind": {}}
     for kind in sorted({e.kind for e in validation}):
         rows = [i for i, e in enumerate(validation) if e.kind == kind]

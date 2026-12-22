@@ -5,7 +5,7 @@ import random
 import tempfile
 import unittest
 
-from evolve.matching.features import CachedEncoder
+from evolve.matching.features import FEATURES, CachedEncoder
 from evolve.resources import build_resources
 from evolve.spec_index import index_spec
 from ml.corpus import SpecRef, assign_splits, comparable, find_specs, is_excluded, versions_by_api
@@ -92,6 +92,7 @@ class TrainingDataTests(unittest.TestCase):
         chance = sum(e.label for e in validation) / len(validation)
         self.assertGreater(report["validation_average_precision"], chance + .2)
         self.assertEqual(json.loads(json.dumps(model)), model)
+        self.assertEqual(set(report["single_feature_average_precision"]), set(FEATURES))
 
 
 if __name__ == "__main__":
