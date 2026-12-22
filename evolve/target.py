@@ -5,12 +5,15 @@ from dataclasses import dataclass
 import hashlib
 import hmac
 import json
+import re
 import secrets
+from urllib.parse import quote
 
 import httpx
 
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
-HIDDEN_NAMES = ("password", "token", "secret")
+HIDDEN_NAME = re.compile(r"pass_?(word|wd|phrase|code)|pwd|token|secret|jwt|api_?key|private_?key|credential|cookie|session"
+                         r"|authorization|^auth$", re.I)
 
 
 class TargetError(RuntimeError):
@@ -41,7 +44,7 @@ def dig(data, path: str) -> list:
 
 def redact(value):
     if isinstance(value, dict):
-        return {k: "(hidden)" if any(w in str(k).lower() for w in HIDDEN_NAMES) else redact(v) for k, v in value.items()}
+        return {k: "(hidden)" if HIDDEN_NAME.search(str(k)) else redact(v) for k, v in value.items()}
     return [redact(v) for v in value] if isinstance(value, list) else value
 
 
@@ -60,7 +63,10 @@ class Target:
         self.lookup = fixture.get("lookup")
         self.reset_call = fixture.get("reset")
         self.restricted = {k: [str(r) for r in v] for k, v in fixture.get("restricted", {}).items()}
+        self.shared = set(fixture.get("shared", ()))  # endpoints where people may open each other's objects on purpose
         self.requests = 0
+        people = [*self.people.values(), *([self.lookup] if self.lookup else [])]
+        self._secrets = {str(v) for p in people for k, v in [*p.items(), *p.get("login", {}).items()] if HIDDEN_NAME.search(k)}
         self._tokens, self._ids, self._salt = {}, {}, secrets.token_bytes(16)
 
     def _request(self, method, path, headers=None, body=None, client=None) -> Reply:
@@ -89,7 +95,17 @@ class Target:
         login = self.fixture["login"]
         reply = self._request("POST", login["path"], body=person["login"])
         token = next(iter(dig(reply.data, login["token_field"])), None) if reply.ok else None
-        return token if isinstance(token, str) else None
+        if not isinstance(token, str):
+            return None
+        self._secrets.add(token)
+        return token
+
+    def _clean(self, text: str) -> str:
+        """Remove every known token and password, whatever the field that shows it is called."""
+        for secret in sorted(self._secrets, key=len, reverse=True):
+            if len(secret) > 3:
+                text = text.replace(secret, "(hidden)").replace(quote(secret, safe=""), "(hidden)")
+        return text
 
     def headers(self, who: str) -> dict:
         if who not in self._tokens:
@@ -108,8 +124,9 @@ class Target:
             self._tokens.pop(who)  # sign-ins expire, so try once more with a fresh one
             reply = self._request(method, path, self.headers(who), body, client)
         self.log({"who": who, "session": hmac.new(self._salt, self._tokens[who].encode(), hashlib.sha256).hexdigest()[:12],
-                  "through_guard": client is not None, "method": method, "path": path, "body": redact(body),
-                  "status": reply.status, "reply": json.dumps(redact(reply.data))[:2000]})
+                  "through_guard": client is not None, "method": method, "path": self._clean(path),
+                  "body": json.loads(self._clean(json.dumps(redact(body)))),
+                  "status": reply.status, "reply": self._clean(json.dumps(redact(reply.data)))[:2000]})
         return reply
 
     def identity(self, headers: dict) -> tuple[str, str] | None:

@@ -37,6 +37,8 @@ from core import state_store as store  # noqa: E402
 from core.lab_checks import assess, PATH as LAB_PATH  # noqa: E402
 from core.metrics import write_loop_report  # noqa: E402
 from gui import matcher_panel  # noqa: E402
+from evolve.spec_index import SpecError  # noqa: E402
+from evolve.target import TargetError  # noqa: E402
 import run_versions  # noqa: E402
 
 MAX_LLM_SAMPLE = 50  # a hard ceiling on the dashboard's "LLM-sampled checks" field -- see run_dashboard_round
@@ -279,6 +281,8 @@ def api_versions():
         with tempfile.TemporaryDirectory() as folder:
             run_versions.run(run_versions.practice_targets, body["matcher"], Path(folder) / "run", lambda text: None)
             saved = json.loads((Path(folder) / "run" / "summary.json").read_text())
+    except (TargetError, SpecError, OSError, ValueError) as exc:
+        return jsonify({"ok": False, "error": f"The run stopped: {exc}"}), 500
     finally:
         versions_lock.release()
     return jsonify({"ok": True, "matcher": saved["matcher"], "versions": saved["versions"]})

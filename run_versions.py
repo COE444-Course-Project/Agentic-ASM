@@ -68,12 +68,18 @@ def run(targets, matcher_name: str, folder: Path, say) -> tuple[list[VersionResu
             name = target.name
             results.append(loop.version(target))
             specs.append(hashlib.sha256(json.dumps(target.spec(), sort_keys=True).encode()).hexdigest())
-    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    except OSError:  # git is not installed here, for example in the Docker image
+        commit = ""
     (folder / "summary.json").write_text(json.dumps({
         "target": name, "matcher": used, "code_commit": commit, "spec_sha256": specs,
         "versions": [asdict(r) for r in results]}, indent=2))
     (folder / "SUMMARY.md").write_text(summary(name, used, results))
     return results, loop
+
+
+SHOWN = " (this person's lists also show the object, so check that it is not shared on purpose)"
 
 
 def summary(name: str, matcher: str, results: list[VersionResult]) -> str:
@@ -84,14 +90,14 @@ def summary(name: str, matcher: str, results: list[VersionResult]) -> str:
         lines.append(f"| {r.version} | {len(r.new)} | {len(r.findings)} | {sum(f.repaired for f in r.findings)} | "
                      f"{r.old_repairs_held} of {r.old_repairs} | {r.normal_use_served} of {r.normal_use_tried} | {r.requests} |")
     lines += ["", "| Version | Broken endpoint | What happened | Found by | Repair |", "|---|---|---|---|---|"]
-    lines += [f"| {r.version} | `{f.operation}` | {f.reason} | {f.trigger} | {f.rule or '**none found**'} |"
+    lines += [f"| {r.version} | `{f.operation}` | {f.reason}{SHOWN if f.listed else ''} | {f.trigger} | {f.rule or '**none found**'} |"
               for r in results for f in r.findings]
     unclear = [(r.version, key, why) for r in results for key, why in r.unclear.items()]
     if unclear:
         lines += ["", "Not decided, so not counted as safe:", ""] + [f"- version {v}, `{key}`: {why}" for v, key, why in unclear]
     skipped = [f"`{key}`" for r in results for key in r.not_tried]
     if skipped:
-        lines += ["", f"Not attacked, because they name nobody's object: {', '.join(dict.fromkeys(skipped))}"]
+        lines += ["", f"Not attacked, because no person's object was seen for them or the fixture says they are shared: {', '.join(dict.fromkeys(skipped))}"]
     return "\n".join(lines) + "\n"
 
 

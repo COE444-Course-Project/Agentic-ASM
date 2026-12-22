@@ -14,7 +14,12 @@ TEXT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
 def weights_hash(folder: Path) -> str:
-    return hashlib.sha256((Path(folder) / "model.safetensors").read_bytes()).hexdigest()
+    """One hash over every file that changes what the text model says: weights, vocabulary and settings."""
+    total = hashlib.sha256()
+    files = [p for p in Path(folder).rglob("*") if p.is_file() and p.suffix in (".safetensors", ".json", ".txt")]
+    for path in sorted(files, key=lambda p: p.relative_to(folder).as_posix()):
+        total.update(f"{path.relative_to(folder).as_posix()}:{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    return total.hexdigest()
 
 
 class SentenceEncoder:

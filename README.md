@@ -637,6 +637,21 @@ ownership assessment and does not invoke Ollama; the separate VAmPI pipeline sti
      -H 'Content-Type: application/json' -d '{"target": "http://localhost:8000"}'
    ```
 
+## Following an API through its versions
+
+`run_versions.py` compares each version of an API with the one before, attacks the new endpoints as two users, and repairs
+broken ones with a rule in a proxy in front of the API (the guard). A rule is kept only if the attack then fails and normal
+use still works. It is separate from the course system above. [`HANDOFF.md`](HANDOFF.md) explains it in plain words,
+with results and limits.
+
+```bash
+.venv/bin/python run_versions.py                  # built-in practice shop, versions 1 to 4; no Docker or Ollama
+.venv/bin/python run_versions.py --matcher none   # the same without the Matcher
+```
+
+The trained Matcher needs `requirements-ml.txt` and the `models/m1/text-model/` folder, which is too large for git.
+Without them the simple rules are used. In the dashboard, see the **Matcher** and **Version loop** tabs.
+
 ## Metrics
 
 | metric | definition |
@@ -729,7 +744,11 @@ tools/           the MCP http_request server the LLM agents call
 tests/           unittest suites for the lab, templates, defender, loop, dashboard and metrics
 runs/            recorded live runs with raw evidence
 orchestrator.py  attacker and defender rounds
-run_*.py         entry points: attacker, lab assessment, defender, live, loop, scout, harness
+run_*.py         entry points: attacker, lab assessment, defender, live, loop, scout, harness, versions
+evolve/          version loop: spec comparison, Matcher, attack, repair, guard
+devlab/          practice shop with four versions, for development only
+ml/, models/     training code for the Matcher, and the trained models
+evaluation/      tools for a hand-labelled Matcher test (not run yet)
 ```
 
 ## Contributing

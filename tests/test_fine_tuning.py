@@ -72,9 +72,11 @@ class FineTuningTests(unittest.TestCase):
                                         "text_model_sha256": weights_hash(weights.parent)}))
             self.assertIsNotNone(LearnedMatcher.load(path, encoder, 0.0).tuned)
             self.assertEqual(opened, [("r", None), ("r", None), (None, "text-model")])
-            weights.write_bytes(b"swapped")
-            with self.assertRaises(ValueError):
-                LearnedMatcher.load(path, encoder)
+            for name, content in (("model.safetensors", b"swapped"), ("tokenizer.json", b"another vocabulary")):
+                (weights.parent / name).write_bytes(content)
+                with self.assertRaises(ValueError):
+                    LearnedMatcher.load(path, encoder)
+                weights.write_bytes(b"right")
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "needs requirements-ml.txt")
     def test_report_compares_with_the_untrained_sum_by_provider(self):

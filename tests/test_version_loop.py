@@ -132,7 +132,7 @@ class PracticeShopTests(LoopCase):
         before = Rules(self.rules).read()
         op = next(o for o in loop.explorer.operations.values() if o.key == "GET /orders/{orderId}")
         for bad in (Rule(op.key, "owner_in_reply", field="status"), Rule("GET /products", "role", roles=("nobody",))):
-            self.assertIsNone(loop.responder.repair(loop._pairs(op, None), [bad], "t"))
+            self.assertEqual(loop.responder.repair(loop._pairs(op, None), [bad], "t"), [])
             self.assertEqual(Rules(self.rules).read(), before)
         self.assertEqual(loop.responder.rolled_back, 2)
 

@@ -70,7 +70,7 @@
   ],
   "intercept": -0.8341492055734068,
   "threshold": 0.7516848000503046,
-  "text_model_sha256": "537e1ec41f405fbe2959ece7ff12ef8e7c19ed526aed781bec431f6ee0a986ec",
+  "text_model_sha256": "45e2a9cee86c45f06e72ca77678fa23a2e674c9cecc9bacd0e936cf5078e9c36",
   "encoder_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
   "corpus_commit": "f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49",
   "seed": 444

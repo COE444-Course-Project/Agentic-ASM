@@ -538,7 +538,7 @@ dl.phases dd { color: var(--text-muted); font-size: var(--text-sm); }
       <div id="guideTpl"></div>
       <p style="margin-top:12px">B1 to B7 map to OWASP API1:2023 Broken Object Level Authorization; V1 maps to API5:2023 Broken Function Level Authorization.</p></section>
     <section><h3>The Matcher</h3>
-      <p>The Matcher tab compares two versions of one API. <b>Rules</b> link a new endpoint to existing data when the names or shared definitions line up. The <b>model</b> is trained on public API files and also catches less obvious names. It points at endpoints worth attacking and defending; it does not test them, and the loop does not use it yet.</p></section>
+      <p>The Matcher tab compares two versions of one API. <b>Rules</b> link a new endpoint to existing data when the names or shared definitions line up. The <b>model</b> is trained on public API files and also catches less obvious names. It points at endpoints worth attacking and defending; it does not test them. The Version loop tab uses it to decide what to try. The closed loop on the lab does not use it.</p></section>
     <section><h3>LLM-sampled checks</h3>
       <p>Every collection is always checked with plain HTTP requests. Setting LLM-sampled checks above 0 also sends that many random collections to your local Ollama model, which decides and sends the request itself. It is graded from the real responses, never from the model's say-so. Results appear in Findings tagged "LLM".</p></section>
     <section><h3>Lab controls</h3>
@@ -1057,10 +1057,11 @@ function vlStatus(text, err) { const el = $("#vlStatus"); el.textContent = text;
 function renderVersions(d) {
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const finding = f => `<article class="finding"><div class="finding-head"><code>${esc(f.operation)}</code>${f.trigger === "matcher" ? '<span class="kind-tag">Only the Matcher found this</span>' : ""}</div>
-    <p>${esc(f.reason[0].toUpperCase() + f.reason.slice(1))}. ${f.rule ? `Repaired: the guard ${VL_RULE[f.rule]}.` : '<b class="t-unclear">Not repaired: no rule passed the checks.</b>'}</p></article>`;
+    <p>${esc(f.reason[0].toUpperCase() + f.reason.slice(1))}${f.listed ? " (this person's lists also show the object, so check that it is not shared on purpose)" : ""}. ${f.rule ? `Repaired: the guard ${f.rule.split(" and ").map(r => VL_RULE[r]).join(" and ")}.` : '<b class="t-unclear">Not repaired: no rule passed the checks.</b>'}</p></article>`;
   $("#vlResult").innerHTML = d.versions.map(v => `<div class="fgroup"><h3>Version ${esc(v.version)} <span class="muted">${count(v.new.length, "new endpoint", "new endpoints")}</span></h3>
     <p class="muted">${v.old_repairs ? `${v.old_repairs_held} of ${count(v.old_repairs, "earlier repair", "earlier repairs")} still ${v.old_repairs_held === 1 ? "holds" : "hold"}. ` : ""}Normal use: ${v.normal_use_served} of ${v.normal_use_tried} requests served through the guard.</p>
-    ${v.findings.map(finding).join("")}</div>`).join("");
+    ${v.findings.map(finding).join("")}
+    ${Object.entries(v.unclear).map(([key, why]) => `<article class="finding"><div class="finding-head"><code>${esc(key)}</code></div><p><b class="t-unclear">Not decided:</b> ${esc(why)}.</p></article>`).join("")}</div>`).join("");
   const found = d.versions.flatMap(v => v.findings), missed = d.versions.flatMap(v => v.not_tried);
   vlStatus(`Matcher: ${d.matcher}. ${count(found.length, "broken endpoint", "broken endpoints")} found, ${found.filter(f => f.rule).length} repaired. ${count(missed.length, "endpoint was", "endpoints were")} not attacked, because nothing in ${missed.length === 1 ? "it" : "them"} was seen to name a person's object.`);
 }

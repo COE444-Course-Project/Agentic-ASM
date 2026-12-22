@@ -7,7 +7,7 @@ from typing import Callable, Iterable
 
 import httpx
 
-from evolve.attack import Attempt, Explorer, Judge
+from evolve.attack import Attempt, Explorer, Judge, Outcome, leaves, parameters
 from evolve.guard import Guard, Rule, Rules
 from evolve.matching.base import Match, Matcher
 from evolve.repair import Responder, proposals
@@ -29,6 +29,7 @@ class Finding:
     leaked: list[str]
     version: str
     rule: str = ""  # the kind of rule that repaired it; empty when none did
+    listed: bool = False  # the attacker's own lists show this object too, so it may be shared on purpose
 
     @property
     def repaired(self) -> bool:
@@ -48,7 +49,7 @@ class VersionResult:
     findings: list[Finding] = field(default_factory=list)
     passed: list[str] = field(default_factory=list)
     unclear: dict[str, str] = field(default_factory=dict)
-    not_tried: list[str] = field(default_factory=list)  # name nobody's object; never report these as safe
+    not_tried: list[str] = field(default_factory=list)  # name nobody's object, or are declared as shared. Never report these as safe
     rolled_back: int = 0
     normal_use_served: int = 0
     normal_use_tried: int = 0
@@ -101,6 +102,11 @@ class VersionLoop:
             return (not any(m.resource in exposed for m in found), -max((m.score for m in found), default=0))
         for op in sorted(check, key=urgency):
             self._check(op, links.get(op.key, []), result)
+        fixed_by_the_api = {op.key for op in broken_again} & set(result.passed)
+        if fixed_by_the_api:  # the API now checks this itself, so an old rule that gets in the way can go
+            self.rules.write([r for r in self.rules.read() if r.operation not in fixed_by_the_api])
+            for key in fixed_by_the_api:
+                del self.proven[key]
         result.checked = len(check)
         result.rolled_back = self.responder.rolled_back
         result.normal_use_served, result.normal_use_tried = self.responder.normal_use()
@@ -126,25 +132,27 @@ class VersionLoop:
         return links
 
     def _pairs(self, op: Operation, match: Match | None) -> list[tuple[Attempt, str]]:
-        """Each person's objects, requested by each other person."""
+        """Each person's objects, requested by each other person: all of their ids, then one id at a time."""
         people = self.explorer.people
-        return [(attempt, attacker) for owner in people for attempt in self.explorer.attempts(op, owner, match)[:1]
-                for attacker in people if attacker != owner]
+        return [(attempt, attacker) for owner in people for full in self.explorer.attempts(op, owner, match)[:1]
+                for attacker in people if attacker != owner for attempt in (full, *self.explorer.crossed(full, attacker))]
 
     def _recheck(self, index: SpecIndex, result: VersionResult) -> list[Operation]:
-        """Replay the attack behind every accepted repair. Returns the endpoints whose repair no longer holds."""
+        """Replay the attack behind every accepted repair. Returns the endpoints that are not repaired, or no longer."""
         failed = []
         for op in index.operations:
-            if op.key not in self.proven or not self.proven[op.key].repaired:
+            finding = self.proven.get(op.key)
+            if not finding:
                 continue
-            finding = self.proven[op.key]
+            if not finding.repaired:  # try again: this version may offer a way to repair it
+                failed.append(op)
+                continue
             result.old_repairs += 1
-            hint = Match(op.key, finding.resource, finding.via, "", 1.0, "") if finding.trigger == "matcher" else None
             if finding.flaw == "BFLA":
-                held = not self._role_is_ignored(op, self.client)
+                held = self._role_outcome(op, self.client).verdict == "blocked" and self._role_holder_served(op)
             else:
-                pairs = self._pairs(op, hint)
-                held = bool(pairs) and all(self.judge.run(a, who, self.client).verdict == "blocked" for a, who in pairs)
+                pairs = self._pairs(op, Match(op.key, finding.resource, finding.via, "", 1.0, "") if finding.trigger == "matcher" else None)
+                held = self.responder.holds(pairs) and self.responder.owners_served(pairs)
             result.old_repairs_held += held
             if not held:
                 failed.append(op)
@@ -153,6 +161,9 @@ class VersionLoop:
         return failed
 
     def _check(self, op: Operation, links: list[Match], result: VersionResult) -> None:
+        if op.key in self.target.shared:
+            result.not_tried.append(op.key)
+            return
         if op.key in self.target.restricted:
             return self._check_role(op, result)
         generic = self._pairs(op, None)
@@ -164,71 +175,80 @@ class VersionLoop:
         if not tries:
             result.not_tried.append(op.key)
             return
-        best = None
+        verdicts = []
         for match, pairs in tries:
             outcomes = [self.judge.run(attempt, who) for attempt, who in pairs]
             hit = next((o for o in outcomes if o.verdict == "violated"), None)
             if hit:
                 return self._found(op, match, links, pairs, hit, result)
-            for outcome in outcomes:
-                if best is None or outcome.verdict == "blocked":
-                    best = outcome
-        if best and best.verdict == "blocked":
+            verdicts.append(outcomes)
+        # Refused means refused in every direction. A guess by the Matcher may name the wrong thing, so for a change,
+        # where the owner is not asked to do it first, a refused guess proves nothing.
+        doubts = [o.reason for i, tried in enumerate(verdicts) for o in tried
+                  if o.verdict != "blocked" and (i == 0 or o.accepted)]
+        if not doubts and (generic or op.method == "GET"):
             result.passed.append(op.key)
         else:
-            result.unclear[op.key] = best.reason
+            result.unclear[op.key] = doubts[0] if doubts else "refused, but it is not certain that the request named a real object"
 
-    def _found(self, op, match, links, pairs, outcome, result) -> None:
+    def _found(self, op, match, links, pairs, hit, result) -> None:
         # The Matcher's best link says whose owner rule to extend, even when it was not needed for the attack.
         resource = match.resource if match else links[0].resource if links else self.explorer.resource_of(op.path)
-        finding = Finding(op.key, "BOLA", "matcher" if match else "generic", resource,
-                          match.via_field if match else outcome.attempt.sent[0].field, outcome.reason, outcome.leaked, result.version)
-        self.say(f"Broken: {op.key} ({outcome.reason})")
-        rule = self.responder.repair(pairs, proposals(self.explorer, self.explorer.current(outcome.attempt), outcome.owner_reply, resource),
-                                     f"{resource}:{result.version}:{op.key}")
-        if not match and not (rule and rule.source and self.explorer.resource_of(rule.source.split(" ")[1]) == resource):
+        named = {str(s.value) for s in hit.attempt.sent}
+        listed = any(str(v) in named for (key, _), r in self.explorer.replies[hit.attacker].items()
+                     if r.ok and not parameters(self.explorer.operations[key].path) for _, v in leaves(r.data))
+        finding = Finding(op.key, "BOLA", "matcher" if match else "generic", resource, match.via_field if match else hit.attempt.sent[0].field,
+                          hit.reason, hit.leaked, result.version, listed=listed)
+        self.say(f"Broken: {op.key} ({hit.reason})")
+        full = next(a for a, who in pairs if not a.attacker and (a.owner, who) == (hit.attempt.owner, hit.attacker))
+        reply = hit.owner_reply
+        rules = self.responder.repair(pairs, proposals(self.explorer, self.explorer.current(full), reply, resource),
+                                      f"{resource}:{result.version}:{op.key}")
+        if not match and not any(r.source and self.explorer.resource_of(r.source.split(" ")[1]) == resource for r in rules):
             finding.resource = self.explorer.resource_of(op.path)  # the link played no part in this repair
-        self._keep(finding, rule, result)
+        self._keep(finding, rules, result)
 
-    def _keep(self, finding: Finding, rule: Rule | None, result: VersionResult) -> None:
-        finding.rule = rule.check if rule else ""
-        self.say(f"Repaired with a rule: {finding.operation}" if rule else f"No safe repair found: {finding.operation}")
+    def _keep(self, finding: Finding, rules: list[Rule], result: VersionResult) -> None:
+        finding.rule = " and ".join(rule.check for rule in rules)
+        self.say(f"Repaired with a rule: {finding.operation}" if rules else f"No safe repair found: {finding.operation}")
         result.findings.append(finding)
         self.proven[finding.operation] = finding
 
-    def _role_is_ignored(self, op: Operation, client=None) -> bool:
-        """Does someone without the required role get through?"""
-        allowed, through = self.target.restricted[op.key], False
-        for who in self.explorer.people:
-            if self.target.role_of(who) in allowed:
-                continue
+    def _role_outcome(self, op: Operation, client=None) -> Outcome:
+        """Can anyone without the required role get through? "blocked" only if every one of them was really refused."""
+        outsiders = [p for p in self.explorer.people if self.target.role_of(p) not in self.target.restricted[op.key]]
+        if op.method != "GET" and not self.target.reset_call:
+            return Outcome("inconclusive", "not tried: this target cannot be put back afterwards")
+        answers = []
+        for who in outsiders:
             other = next(p for p in self.explorer.people if p != who)
-            attempts = self.explorer.attempts(op, other, None)[:1]
-            if op.method != "GET" and not self.target.reset_call:
-                continue
-            path, body = (attempts[0].path, attempts[0].body) if attempts else (op.path, None)
-            if "{" not in path:
-                through |= self.target.send(who, op.method, path, body, client).ok
-                if op.method != "GET":
-                    self.explorer.put_back()
-        return through
+            attempt = self.explorer.plain(op, other)
+            if not attempt:
+                return Outcome("untried", "")
+            answers.append(self.target.send(who, op.method, attempt.path, attempt.body, client))
+            if op.method != "GET":
+                self.explorer.put_back()
+        if any(reply.ok for reply in answers):
+            return Outcome("violated", "open to people without the required role")
+        if answers and all(reply.status in (401, 403, 404) for reply in answers):
+            return Outcome("blocked", "refused")
+        odd = next((r.status for r in answers if r.status not in (401, 403, 404)), None)
+        return Outcome("inconclusive", f"answered {odd}" if odd else "everyone in the fixture has the required role")
 
     def _check_role(self, op: Operation, result: VersionResult) -> None:
-        if not self._role_is_ignored(op):
+        outcome = self._role_outcome(op)
+        if outcome.verdict == "blocked":
             result.passed.append(op.key)
-            return
-        roles = self.target.restricted[op.key]
-        finding = Finding(op.key, "BFLA", "policy", "", "", f"open to people without the required role", [], result.version)
-        self.say(f"Broken: {op.key} ({finding.reason})")
-        before = self.rules.read()
-        rule = Rule(op.key, "role", roles=tuple(roles), template=f"policy:{result.version}:{op.key}")
-        self.rules.write([*before, rule])
-        served, tried = self.responder.normal_use()
-        if self._role_is_ignored(op, self.client) or served != tried or not self._role_holder_served(op):
-            self.rules.write(before)
-            self.responder.rolled_back += 1
-            rule = None
-        self._keep(finding, rule, result)
+        elif outcome.verdict == "untried":
+            result.not_tried.append(op.key)
+        elif outcome.verdict == "inconclusive":
+            result.unclear[op.key] = outcome.reason
+        else:
+            self.say(f"Broken: {op.key} ({outcome.reason})")
+            rule = Rule(op.key, "role", roles=tuple(self.target.restricted[op.key]), template=f"policy:{result.version}:{op.key}")
+            rules = self.responder.accept(op.key, [[rule]], lambda: self._role_outcome(op, self.client).verdict == "blocked"
+                                          and self._role_holder_served(op))
+            self._keep(Finding(op.key, "BFLA", "policy", "", "", outcome.reason, [], result.version), rules, result)
 
     def _role_holder_served(self, op: Operation) -> bool:
         """Someone with the role must still get in. Only reads are tried, and only if the fixture has such a person."""

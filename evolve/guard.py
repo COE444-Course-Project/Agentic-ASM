@@ -15,7 +15,7 @@ from urllib.parse import quote
 import httpx
 from werkzeug.wrappers import Request, Response
 
-from evolve.names import tokens
+from evolve.names import GENERIC, tokens
 from evolve.spec_index import Operation
 from evolve.target import Target, TargetError, dig, is_id
 
@@ -27,6 +27,7 @@ CREDENTIALS = {"authorization", "cookie", "x-api-key", "proxy-authorization"}
 NOT_FORWARDED = {"host", "connection", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade", "content-length",
                  "content-type", "accept-encoding", "range", "if-none-match", "if-modified-since", "if-range", "forwarded"}
 NOT_RETURNED = {"connection", "keep-alive", "transfer-encoding", "content-length", "content-encoding", "upgrade", "trailer"}
+FILES = re.compile(r"(image|audio|video)/.+|application/(octet-stream|pdf|zip)")
 UNSAFE_VALUE = re.compile(r"[\x00-\x1f\x7f\\/;]|%[0-9a-fA-F]{2}|^\.{1,2}$")
 
 
@@ -38,7 +39,7 @@ class Rule:
     field: str = ""     # its name, or JSON path such as orderIds[]
     source: str = ""    # owner_of: endpoint that shows the object. in_own_list: endpoint that lists the caller's objects
     result: str = ""    # JSON path in that reply: the owner, or the ids
-    roles: tuple[str, ...] = ()
+    roles: tuple[str, ...] = ()  # role: who may use the endpoint. Other checks: roles that may read everyone's objects
     template: str = ""  # the finding this rule came from
 
     def __post_init__(self):
@@ -76,27 +77,32 @@ class Routes:
     """Match a request to an endpoint of the OpenAPI file, and rebuild the address from that endpoint."""
 
     def __init__(self, operations):
-        self.routes = [(op, op.path.split("/")) for op in operations]
-        # Fixed words win over {parameters}, as they do in web frameworks.
-        self.routes.sort(key=lambda route: [s.startswith("{") for s in route[1]])
+        self.routes = [(op, [self._segment(s) for s in op.path.split("/")]) for op in operations]
+        # Fixed words win over {parameters}, as they do in web frameworks. {orderId}.csv comes between them.
+        self.routes.sort(key=lambda route: [rank for rank, _, _ in route[1]])
+
+    @staticmethod
+    def _segment(text: str) -> tuple[int, re.Pattern, list[str]]:
+        pieces = re.split(r"\{\+?([^}]*)\}", text)  # fixed, name, fixed, name, ..., fixed
+        pattern = "".join("([^/]+?)" if i % 2 else re.escape(piece) for i, piece in enumerate(pieces))
+        rank = 0 if len(pieces) == 1 else 2 if not "".join(pieces[::2]) else 1
+        return rank, re.compile(pattern, re.I), pieces[1::2]
 
     def find(self, method: str, path: str) -> tuple[Operation, dict, str] | None:
         for op, parts in self.routes:
             given = path.split("/")
             if len(given) == len(parts) + 1 and given[-1] == "":
                 given.pop()  # /orders/ is /orders
-            elif len(given) == len(parts) - 1 and parts[-1] == "":
+            elif len(given) == len(parts) - 1 and op.path.endswith("/"):
                 given.append("")
             if op.method != method or len(given) != len(parts):
                 continue
             values = {}
-            for part, value in zip(parts, given):
-                if part.startswith("{") and part.endswith("}"):
-                    if not value or UNSAFE_VALUE.search(value):
-                        break
-                    values[part[1:-1].lstrip("+")] = value
-                elif part.lower() != value.lower():
+            for (_, pattern, names), text in zip(parts, given):
+                match = pattern.fullmatch(text)
+                if not match or any(UNSAFE_VALUE.search(value) for value in match.groups()):
                     break
+                values.update(zip(names, match.groups()))
             else:
                 return op, values, fill_path(op.path, values)
         return None
@@ -117,15 +123,16 @@ def _same_name(a: str, b: str) -> bool:
     return "".join(tokens(a)) == "".join(tokens(b))
 
 
-def _names(data):
-    """Every (name, value) in a JSON body."""
+def _names(data, path: str = ""):
+    """Every (JSON path, name, value) in a JSON body."""
     if isinstance(data, dict):
         for name, value in data.items():
-            yield name, value
-            yield from _names(value)
+            here = f"{path}.{name}" if path else str(name)
+            yield here, name, value
+            yield from _names(value, here)
     elif isinstance(data, list):
         for item in data:
-            yield from _names(item)
+            yield from _names(item, f"{path}[]")
 
 
 class Refused(Exception):
@@ -186,7 +193,9 @@ class Guard:
         for rule in mine:
             if not rule.reads_reply:
                 self._check(rule, caller, places, {self.target.credential: given[0]})
-        if raw:
+        if raw and body is None:
+            headers.append(("Content-Type", request.mimetype))
+        elif raw:
             raw = json.dumps(body).encode()  # forward exactly what was checked
             headers.append(("Content-Type", "application/json"))
         reply = self._forward(op.method, path, headers, query, raw)
@@ -206,6 +215,12 @@ class Guard:
         if len({k for k, _ in query}) != len(query) or not {k for k, _ in query} <= known:
             raise Refused(400, "unknown or repeated query parameter")
         body = None
+        if raw and FILES.fullmatch(request.mimetype) and not any(r.where == "body" for r in rules):
+            try:
+                json.loads(raw)
+            except (ValueError, RecursionError):
+                return None  # really a file, and no rule needs to read it
+            raise Refused(415, "this is JSON, not a file")
         if raw:
             if request.mimetype != "application/json":
                 raise Refused(415, "send JSON")
@@ -216,10 +231,14 @@ class Guard:
         for rule in rules:
             if rule.where in ("path", "query", "body"):
                 name = re.sub(r"\[\]", "", rule.field).split(".")[-1]
-                for other, value in _names(body):
-                    if _same_name(other, name) and (other != name or (rule.where != "body")):
-                        if rule.where == "body" or str(value) != str(self._given(rule, op, request)):
-                            raise Refused(400, f"{name} is given twice, or in an unexpected form")
+                exact = rule.field.removesuffix("[]") if rule.where == "body" else None
+                for path, other, value in _names(body):
+                    if not _same_name(other, name) or path == exact or ("".join(tokens(name)) in GENERIC and path != other):
+                        continue  # an "id" deeper inside belongs to something else
+                    if exact or str(value) != str(self._given(rule, op, request)):
+                        raise Refused(400, f"{name} is given twice, or in an unexpected form")
+                if exact and (isinstance(body, list) and not exact.startswith("[]") or any(_same_name(k, name) for k, _ in query)):
+                    raise Refused(400, f"{name} is given twice, or in an unexpected form")
         return body
 
     def _given(self, rule, op, request):
@@ -233,6 +252,8 @@ class Guard:
             if caller[1] not in rule.roles:
                 raise Refused(403, "your role may not do this")
             return
+        if caller[1] in rule.roles:
+            return
         if rule.check == "owner_in_reply":
             owners = dig(places["reply"], rule.field)
             if self._empty_list(places["reply"], rule.field):
@@ -242,8 +263,6 @@ class Guard:
             return
         data = places[rule.where]
         ids = dig(data, rule.field)
-        if not ids and rule.where in ("query", "body"):
-            return  # names no object, so there is nothing of anyone's to protect
         if rule.where == "reply" and self._empty_list(data, rule.field):
             return
         if not ids or len(ids) > MAX_IDS or not all(is_id(i) for i in ids) or not self._complete(data, rule.field):

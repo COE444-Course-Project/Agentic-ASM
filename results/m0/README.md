@@ -80,6 +80,7 @@ Written on 2026-12-22 before the fine-tuned model was scored on any validation p
   training providers this scored 0.694 against 0.581 for the untrained sum.
 - **Shortcut checks on those providers:** with the field removed the text model scores 0.131 (chance is 0.125), and with
   only the field it scores 0.616 of its full 0.639, so it is reading the field and not guessing from the rest.
+- The 0.694, 0.131 and 0.616 came from one-off checks whose script was not kept, so this repository cannot repeat them.
 - **Known limit:** these validation providers were already used to report the earlier models, and the labels are automatic.
   Passing means "worth taking to the hand-labelled gate", not "better on real APIs".
 
@@ -90,12 +91,14 @@ Scored once on the 69 validation providers. **Both conditions are met, so the fi
 | Links the rules would miss | Fine-tuned matcher | Untrained sum | Difference (95% interval) |
 |---|---|---|---|
 | All (1,502) | 0.741 | 0.618 | +0.123 (0.094 to 0.154) |
-| Without made-up names (707) | 0.669 | 0.569 | +0.100 (0.050 to 0.155) |
+| Without made-up abbreviations (707) | 0.669 | 0.569 | +0.100 (0.050 to 0.155) |
 
 The earlier trained matcher (`models/m0`) scored 0.660 on the same links.
 
 - This shows that training helps on automatically labelled links. It does not show that the matcher beats the rules on
   real new endpoints. Only the hand-labelled gate can show that, and it has not been run.
+- Of those 707 links, 200 still have an `Id` ending that this project added. An independent review repeated the
+  comparison on the 507 untouched ones: +0.087 (0.054 to 0.131, 200 resamples). The conclusion holds.
 - The final weights were fitted on 73 training providers the text model had not seen, so its scores were not inflated.
 
 The text model is 87 MB, so git does not hold it. This rebuilds it in about 7 minutes on an M2 Pro. A rebuild on other
