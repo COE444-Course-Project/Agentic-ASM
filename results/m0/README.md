@@ -63,3 +63,16 @@ What this does and does not show:
   endpoints. Only the hand-labelled gate can show that.
 - Earlier runs reported 0.836 and 0.821. Both used labels with shortcuts: every link's name ended in an id word, and a
   resource named in the path was never a wrong answer. Those numbers should not be quoted.
+
+## Fine-tuning the text model: rules set in advance
+
+Written on 2026-12-22 before the fine-tuned model was scored on any validation provider.
+
+- **Question:** does training the text model itself add something that adding up the untrained signals does not?
+- **Choosing settings:** only on training providers held back from fine-tuning. The 69 validation providers are scored
+  once, with the chosen settings.
+- **Main number:** average precision on links the rules would miss.
+- **Keep it only if** it beats the untrained sum by at least 0.05, and the 95% interval of that difference, resampling
+  whole providers, is above 0. Otherwise the current model stays.
+- **Known limit:** these validation providers were already used to report the earlier models, and the labels are automatic.
+  Passing means "worth taking to the hand-labelled gate", not "better on real APIs".
