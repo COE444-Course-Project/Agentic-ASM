@@ -1,4 +1,5 @@
 """Small naming helpers shared by the resource builder and every matcher."""
+from functools import lru_cache
 import re
 
 ID_WORDS = {"id", "ids", "uuid", "guid", "key", "identifier", "number", "ref"}
@@ -17,9 +18,14 @@ def singular(word: str) -> str:
     return word
 
 
-def tokens(name: str) -> list[str]:
+@lru_cache(maxsize=50_000)
+def _split(name: str) -> tuple[str, ...]:
     spaced = re.sub(r"([a-z0-9])([A-Z])|([A-Z]+)([A-Z][a-z])", r"\1\3 \2\4", str(name))
-    return [singular(t) for t in re.findall(r"[a-z]+|[0-9]+", spaced.lower())]
+    return tuple(singular(t) for t in re.findall(r"[a-z]+|[0-9]+", spaced.lower()))
+
+
+def tokens(name: str) -> list[str]:
+    return list(_split(str(name)))
 
 
 def resource_key(name: str) -> str:

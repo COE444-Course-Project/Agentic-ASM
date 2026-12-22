@@ -1,6 +1,7 @@
 """Numbers describing one (field, resource) pair. Schema component names are never read here."""
 from __future__ import annotations
 
+import math
 from typing import Protocol
 
 from evolve.names import GENERIC, is_identifier, resource_key, tokens
@@ -28,7 +29,7 @@ class CachedEncoder:
 
     def similarity(self, a: str, b: str) -> float:
         self.warm((a, b))
-        return float(sum(x * y for x, y in zip(self.cache[a], self.cache[b])))
+        return float(math.sumprod(self.cache[a], self.cache[b]))
 
 
 def field_text(f: Field) -> str:
