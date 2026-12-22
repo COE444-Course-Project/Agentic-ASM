@@ -2060,7 +2060,7 @@ going on.
 
 ```bash
 .venv/bin/python -m evaluation.matcher_gate --corpus ../openapi-directory --gold gold/pilot \
-  --labels gold/pilot/agreed.csv --model models/m0/model.json --output results/m0/pilot.json --pilot
+  --labels gold/pilot/agreed.csv --model models/m1/model.json --output results/m0/pilot.json --pilot
 ```
 
 Expected: `"passed": null` and a `suggested_final_apis` number. The pilot may be used to improve the model. The final set
@@ -2087,7 +2087,7 @@ git commit -m "data: add M0 model, pilot labels and pilot result"
 (5 points), the budget (3) and the final number of APIs. If fewer pairs exist than the pilot suggested, write down now
 that the result may be inconclusive.
 
-- [ ] **Freeze the model.** Commit any last change to `models/m0`. Nothing in `evolve/` or `models/` changes after this.
+- [ ] **Freeze the model.** Commit any last change to `models/m1`, and keep a copy of `models/m1/text-model`. Nothing in `evolve/` or `models/` changes after this.
 
 - [ ] **Create and label the final set** with the Task 7 steps. Replace `40` with the agreed number; `--exclude gold/pilot` keeps the
 pilot APIs out.
@@ -2100,7 +2100,7 @@ pilot APIs out.
 
 ```bash
 .venv/bin/python -m evaluation.matcher_gate --corpus ../openapi-directory --gold gold/final \
-  --labels gold/final/agreed.csv --model models/m0/model.json --output results/m0/gate.json
+  --labels gold/final/agreed.csv --model models/m1/model.json --output results/m0/gate.json
 ```
 
 - [ ] **Record the decision**

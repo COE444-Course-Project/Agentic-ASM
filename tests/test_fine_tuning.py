@@ -1,7 +1,11 @@
 import importlib.util
+import json
+from pathlib import Path
 import random
+import tempfile
 import unittest
 
+from evolve.matching.embedding import weights_hash
 from evolve.matching.features import FEATURES, TUNED_FEATURES, CachedEncoder, link_text, pair_features
 from evolve.matching.learned import LearnedMatcher
 from evolve.resources import build_resources
@@ -50,6 +54,27 @@ class FineTuningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LearnedMatcher(model, FakeEncoder())
         self.assertEqual(len(LearnedMatcher(model, FakeEncoder(), tuned=FakeEncoder()).match([op], resources)), 2)
+
+    def test_loading_picks_the_right_text_model_and_refuses_a_swapped_one(self):
+        base = {"mean": [], "scale": [], "coef": [], "intercept": 0, "threshold": 0, "encoder_revision": "r"}
+        opened = []
+        def encoder(revision, folder=None):
+            opened.append((revision, folder and folder.name))
+            return FakeEncoder()
+        with tempfile.TemporaryDirectory() as root:
+            root, weights = Path(root), Path(root) / "text-model" / "model.safetensors"
+            weights.parent.mkdir()
+            weights.write_bytes(b"right")
+            path = root / "model.json"
+            path.write_text(json.dumps({**base, "features": list(FEATURES)}))
+            self.assertIsNone(LearnedMatcher.load(path, encoder).tuned)
+            path.write_text(json.dumps({**base, "features": list(TUNED_FEATURES),
+                                        "text_model_sha256": weights_hash(weights.parent)}))
+            self.assertIsNotNone(LearnedMatcher.load(path, encoder, 0.0).tuned)
+            self.assertEqual(opened, [("r", None), ("r", None), (None, "text-model")])
+            weights.write_bytes(b"swapped")
+            with self.assertRaises(ValueError):
+                LearnedMatcher.load(path, encoder)
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "needs requirements-ml.txt")
     def test_report_compares_with_the_untrained_sum_by_provider(self):

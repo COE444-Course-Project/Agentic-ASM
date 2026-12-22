@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 from evolve.matching.base import Match, ranked, signal_for
+from evolve.matching.embedding import weights_hash
 from evolve.matching.features import (FEATURES, TUNED_FEATURES, CachedEncoder, Encoder, field_text, link_text,
                                       operation_text, pair_features, resource_text)
 from evolve.resources import Resource
@@ -21,9 +22,16 @@ class LearnedMatcher:
         self.threshold = model["threshold"] if threshold is None else threshold
 
     @classmethod
-    def load(cls, path: Path, encoder: Encoder, threshold: float | None = None,
-             tuned: Encoder | None = None) -> "LearnedMatcher":
-        return cls(json.loads(Path(path).read_text()), encoder, threshold, tuned)
+    def load(cls, path: Path, encoder_for, threshold: float | None = None) -> "LearnedMatcher":
+        """encoder_for(revision, folder) opens a text model: the general one by revision, or a fine-tuned one by folder."""
+        model = json.loads(Path(path).read_text())
+        general, tuned = encoder_for(model["encoder_revision"], None), None
+        if "text_model_sha256" in model:
+            folder = Path(path).parent / "text-model"
+            if weights_hash(folder) != model["text_model_sha256"]:
+                raise ValueError("the text model is not the one this matcher was trained with")
+            tuned = encoder_for(None, folder)
+        return cls(model, general, threshold, tuned)
 
     def probability(self, values: list[float]) -> float:
         m = self.model

@@ -14,11 +14,14 @@ from evolve.version_diff import added_operations
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models" / "m0"
+TUNED_DIR = ROOT / "models" / "m1"  # needs text-model/, which is too large for git; results/m0/README.md says how to make it
 GATE_RESULT = ROOT / "results" / "m0" / "gate.json"
+EARLIER = ("These links use the earlier trained model, because the better one is not on this computer. "
+           "results/m0/README.md says how to build it.")
 RULES_ONLY = "The trained model is not available here, so these links come from rules only. "
 EXAMPLES = Path(__file__).resolve().parent / "examples"
 MAX_BYTES = 2_000_000
-MAX_COMPARISONS = 100_000  # field and resource combinations; with MAX_TEXTS, keeps one click to a few seconds
+MAX_COMPARISONS = 100_000  # field and resource combinations; with MAX_TEXTS, keeps the largest click near ten seconds
 MAX_TEXTS = 6_000
 
 _lock = threading.Lock()
@@ -29,13 +32,18 @@ class PanelError(ValueError):
     pass
 
 
-def _encoder(revision: str):
+def _model_dir() -> Path:
+    return TUNED_DIR if (TUNED_DIR / "text-model" / "model.safetensors").is_file() else MODEL_DIR
+
+
+def _encoder(revision: str | None, folder: Path | None = None):
     """Load the text model once, from this machine only: a click must not start a download."""
     with _lock:
-        if revision not in _loaded:
-            from evolve.matching.embedding import SentenceEncoder
-            _loaded[revision] = SentenceEncoder(revision, local_only=True)
-        return _loaded[revision]
+        key = revision or str(folder)
+        if key not in _loaded:
+            from evolve.matching.embedding import TEXT_MODEL, SentenceEncoder
+            _loaded[key] = SentenceEncoder(revision, str(folder or TEXT_MODEL), local_only=True)
+        return _loaded[key]
 
 
 def _read(text, label: str) -> SpecIndex:
@@ -51,8 +59,8 @@ def _read(text, label: str) -> SpecIndex:
 
 def _learned() -> tuple[LearnedMatcher | None, str | None]:
     try:
-        model = json.loads((MODEL_DIR / "model.json").read_text())
-        return LearnedMatcher(model, _encoder(model["encoder_revision"])), None
+        folder = _model_dir()
+        return LearnedMatcher.load(folder / "model.json", _encoder), None if folder == TUNED_DIR else EARLIER
     except ImportError:
         return None, RULES_ONLY + "Install requirements-ml.txt to turn it on."
     except Exception:  # whatever is wrong with the model files, the rules still work
@@ -97,6 +105,6 @@ def _json(path: Path) -> dict | None:
 
 def facts() -> dict:
     """What is known about the trained model, read from the saved reports and never typed in here."""
-    missed = (_json(MODEL_DIR / "training-report.json") or {}).get("missed_by_rules") or {}
+    missed = (_json(_model_dir() / "training-report.json") or {}).get("missed_by_rules") or {}
     return {"model_score": missed.get("model"), "untrained_score": missed.get("untrained_sum"),
             "similarity_score": missed.get("embedding"), "gate": _json(GATE_RESULT)}

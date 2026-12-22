@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -50,8 +52,25 @@ class MatcherPanelTests(unittest.TestCase):
         self.assertEqual([m["by"] for m in result["endpoints"][0]["matches"]], [["rules"]])
         self.assertIn("rules only", result["note"])
 
-    def test_model_facts_come_from_the_training_report(self):
+    def test_earlier_model_is_used_when_the_tuned_text_model_is_absent(self):
+        # Its weights are too large for git, so a fresh copy of the project does not have them.
+        with tempfile.TemporaryDirectory() as empty, patch.object(matcher_panel, "TUNED_DIR", Path(empty)):
+            result, facts = self.compare().get_json(), self.client.get("/api/matcher").get_json()
+        self.assertIn("earlier trained model", result["note"])
+        self.assertIn("model", [by for m in result["endpoints"][0]["matches"] for by in m["by"]])
         report = json.loads((matcher_panel.MODEL_DIR / "training-report.json").read_text())
+        self.assertEqual(facts["model_score"], report["missed_by_rules"]["model"])
+
+    def test_text_model_that_does_not_belong_to_the_matcher_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(matcher_panel, "TUNED_DIR", Path(folder)):
+            (Path(folder) / "text-model").mkdir()
+            (Path(folder) / "text-model" / "model.safetensors").write_bytes(b"other weights")
+            (Path(folder) / "model.json").write_text((matcher_panel.ROOT / "models/m1/model.json").read_text())
+            result = self.compare().get_json()
+        self.assertIn("rules only", result["note"])
+
+    def test_model_facts_come_from_the_training_report(self):
+        report = json.loads((matcher_panel._model_dir() / "training-report.json").read_text())
         facts = self.client.get("/api/matcher").get_json()
         missed = report["missed_by_rules"]
         self.assertEqual([facts[k] for k in ("model_score", "untrained_score", "similarity_score")],

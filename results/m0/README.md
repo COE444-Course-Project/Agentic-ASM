@@ -82,3 +82,27 @@ Written on 2026-12-22 before the fine-tuned model was scored on any validation p
   only the field it scores 0.616 of its full 0.639, so it is reading the field and not guessing from the rest.
 - **Known limit:** these validation providers were already used to report the earlier models, and the labels are automatic.
   Passing means "worth taking to the hand-labelled gate", not "better on real APIs".
+
+## Fine-tuning result
+
+Scored once on the 69 validation providers. **Both conditions are met, so the fine-tuned model is kept** (`models/m1`).
+
+| Links the rules would miss | Fine-tuned matcher | Untrained sum | Difference (95% interval) |
+|---|---|---|---|
+| All (1,502) | 0.741 | 0.618 | +0.123 (0.094 to 0.154) |
+| Without made-up names (707) | 0.669 | 0.569 | +0.100 (0.050 to 0.155) |
+
+The earlier trained matcher (`models/m0`) scored 0.660 on the same links.
+
+- This shows that training helps on automatically labelled links. It does not show that the matcher beats the rules on
+  real new endpoints. Only the hand-labelled gate can show that, and it has not been run.
+- The final weights were fitted on 73 training providers the text model had not seen, so its scores were not inflated.
+
+The text model is 87 MB, so git does not hold it. This rebuilds it in about 7 minutes on an M2 Pro. A rebuild on other
+hardware can differ slightly, so share the original file when results must match exactly:
+
+```
+.venv/bin/python -m ml.train_matcher --fine-tune --corpus ../openapi-directory \
+  --corpus-commit f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49 \
+  --encoder-revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 --output models/m1
+```

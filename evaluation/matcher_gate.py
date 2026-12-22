@@ -1,7 +1,7 @@
 """Decide whether the learned matcher earns its place.
 
   python -m evaluation.matcher_gate --corpus DIR --gold gold/final --labels gold/final/agreed.csv \\
-      --model models/m0/model.json --output reports/m0-gate.json
+      --model models/m1/model.json --output reports/m0-gate.json
 """
 from __future__ import annotations
 
@@ -116,12 +116,15 @@ def main():
         raise SystemExit(f"{args.output} exists; a gate result is never overwritten")
     model = json.loads(args.model.read_text())
     encoder = SentenceEncoder(model["encoder_revision"])
+
+    def encoder_for(revision, folder):
+        return SentenceEncoder(None, str(folder), local_only=True) if folder else encoder
     rules, embedding = RuleMatcher(), EmbeddingMatcher(encoder, -1.0)
-    learned = LearnedMatcher(model, encoder, threshold=0.0)
+    learned = LearnedMatcher.load(args.model, encoder_for, threshold=0.0)
     rows = evaluate(args.corpus, args.gold, args.labels, {
         "rules": rules, "embedding": embedding, "rules_then_embedding": RulesThen(rules, embedding),
         METHOD: RulesThen(rules, learned)})
-    report = {"model": {k: model[k] for k in ("version", "corpus_commit", "encoder_revision", "seed")},
+    report = {"model": {k: model[k] for k in ("version", "corpus_commit", "encoder_revision", "seed", "text_model_sha256") if k in model},
               "labels_sha256": hashlib.sha256(args.labels.read_bytes()).hexdigest(), **decide(rows), "per_api": rows}
     if args.pilot:
         report.update(passed=None, suggested_final_apis=suggested_size(rows))
