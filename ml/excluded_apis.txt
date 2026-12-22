@@ -1,0 +1,4 @@
+# One name per line. Any API whose provider, path or title contains it is kept out of training and gold data.
+# Add every E1-E5 target here as soon as the target inventory names it.
+vampi
+crapi
