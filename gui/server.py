@@ -41,6 +41,7 @@ from evolve.spec_index import SpecError  # noqa: E402
 from evolve.target import TargetError  # noqa: E402
 from scripts import run_versions  # noqa: E402
 from scripts import agentic_targets  # noqa: E402
+from scripts.attack_proposer import ModelError  # noqa: E402
 
 MAX_LLM_SAMPLE = 50  # a hard ceiling on the dashboard's "LLM-sampled checks" field -- see run_dashboard_round
 LOOP_LIMITS = {"rounds": (1, 20), "grow_per_round": (0, 50), "drift": (0, 20), "llm_sample": (0, MAX_LLM_SAMPLE)}
@@ -349,7 +350,7 @@ def _agentic_worker(name, mode):
             saved = json.loads((Path(folder) / "run" / "summary.json").read_text())
         with _agents_lock:
             _agents_run["result"] = {"matcher": saved["matcher"], "versions": saved["versions"], "target": name}
-    except (TargetError, SpecError, OSError, ValueError) as exc:
+    except (TargetError, SpecError, ModelError, OSError, ValueError) as exc:
         with _agents_lock:
             _agents_run["error"] = str(exc)
     except Exception as exc:  # a live target can fail in ways the loop does not model; surface it, don't hang

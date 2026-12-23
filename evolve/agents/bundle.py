@@ -7,6 +7,7 @@ checks verify every proposal.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from evolve.agents.attacker import AgentAttacker, AgentMatcher
 from evolve.agents.bypass import RouteProposer
@@ -19,3 +20,4 @@ class Agents:
     attacker: AgentAttacker       # proposes further requests to try on that endpoint
     defender: RuleProposer        # proposes the guard rule for a proven flaw
     bypass: RouteProposer         # proposes other routes to a repaired resource
+    record: Callable[[], dict] | None = None  # says which model answered and how often its replies were unusable

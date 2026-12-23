@@ -14,22 +14,22 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
-from evolve.attack import Attempt, Explorer, leaves
+from evolve.attack import Attempt, Explorer, leaves, parameters
 from evolve.guard import Rule
 from evolve.repair import owner_sources
 
-_SOURCE = re.compile(r"^(?:GET|POST|PUT|PATCH|DELETE) /\S*$")
+
+def _shape(endpoint: str) -> str:
+    return re.sub(r"\{[^{}]*\}", "{}", endpoint.strip())
 
 
-def _usable(spec: "RuleSpec") -> bool:
-    """owner_of and in_own_list send a request to another endpoint, so their source must be a real
-    'METHOD /path' (and owner_of needs a {parameter} to carry the object id). The model may name
-    anything; a source the guard could not run is dropped here, before it can reach the guard."""
-    if spec.check not in ("owner_of", "in_own_list"):
-        return True
-    if not _SOURCE.match(spec.source.strip()):
-        return False
-    return spec.check != "owner_of" or "{" in spec.source
+def _real_source(spec: "RuleSpec", operations: dict) -> str | None:
+    """owner_of and in_own_list make the guard send a request of its own, owner_of even as staff. So their
+    source must be a read this API really offers: with one {parameter} for the object's id, or for a list
+    with none. The model may call the parameter anything. Returns the endpoint's real name, or None."""
+    wanted = 1 if spec.check == "owner_of" else 0
+    return next((key for key, op in operations.items() if op.method == "GET" and len(parameters(op.path)) == wanted
+                 and _shape(key) == _shape(spec.source)), None)
 
 
 @dataclass(frozen=True)
@@ -63,10 +63,13 @@ def candidates(proposer: RuleProposer, explorer: Explorer, attempt: Attempt, own
     """Turn the model's specs into real Rules, dropping any the guard would reject."""
     rules: list[Rule] = []
     for spec in proposer.propose(describe(explorer, attempt, owner_reply, resource)):
-        if not _usable(spec):
-            continue
+        source = spec.source
+        if spec.check in ("owner_of", "in_own_list"):
+            source = _real_source(spec, explorer.operations)
+            if not source:
+                continue
         try:
-            rules.append(Rule(attempt.operation.key, spec.check, spec.where, spec.field, spec.source, spec.result))
+            rules.append(Rule(attempt.operation.key, spec.check, spec.where, spec.field, source, spec.result))
         except (ValueError, TypeError):
             continue
     return list(dict.fromkeys(rules))

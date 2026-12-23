@@ -29,6 +29,7 @@ from evolve.matching.rules import RuleMatcher
 from evolve.spec_index import SpecError
 from evolve.target import Target, TargetError
 from evolve.version_loop import VersionLoop, VersionResult
+from scripts.attack_proposer import ModelError
 
 ROOT = Path(__file__).resolve().parent.parent
 PRACTICE = ROOT / "research" / "devlab" / "fixture.json"
@@ -59,29 +60,34 @@ def choose_matcher(name: str):
         return RuleMatcher(), f"rules only. {note}"
     if name == "agent":
         from evolve.agents.attacker import AgentMatcher
-        from scripts.attack_proposer import ModelProposer, MODEL
-        return AgentMatcher(ModelProposer()), f"agent attacker, local model {MODEL}"
+        from scripts.attack_proposer import LocalModel, ModelProposer
+        model = LocalModel()
+        model.check()
+        return AgentMatcher(ModelProposer(model)), f"agent attacker, local model {model.name}"
     return RuleMatcher(), "rules"
 
 
-def build_agents():
-    """The four model-driven agents, each verified by the loop's deterministic checks."""
+def build_agents(model=None):
+    """The four model-driven agents, each verified by the loop's deterministic checks. Raises ModelError without a model."""
     from evolve.agents.attacker import AgentAttacker, AgentMatcher
     from evolve.agents.bundle import Agents
-    from scripts.attack_proposer import ModelProposer, RouteModelProposer, RuleModelProposer, MODEL
-    mapper = AgentMatcher(ModelProposer())
-    agents = Agents(mapper=mapper, attacker=AgentAttacker(ModelProposer()),
-                    defender=RuleModelProposer(), bypass=RouteModelProposer())
-    return mapper, agents, f"four agents, local model {MODEL}"
+    from scripts.attack_proposer import LocalModel, ModelProposer, RouteModelProposer, RuleModelProposer
+    model = model or LocalModel()
+    model.check()
+    mapper = AgentMatcher(ModelProposer(model, "mapper"))
+    agents = Agents(mapper=mapper, attacker=AgentAttacker(ModelProposer(model, "attacker")),
+                    defender=RuleModelProposer(model), bypass=RouteModelProposer(model), record=model.record)
+    return mapper, agents, f"four agents, local model {model.name}"
 
 
 def run(targets, matcher_name: str, folder: Path, say, agents=None) -> tuple[list[VersionResult], VersionLoop]:
     """Run the loop and save everything needed to check it later."""
-    folder.mkdir(parents=True)
     if agents is not None:
-        matcher, used = agents.mapper, "four agents"
+        matcher, used, record_model = agents.mapper, "four agents", agents.record
     else:
         matcher, used = choose_matcher(matcher_name)
+        record_model = matcher.proposer.model.record if matcher_name == "agent" else None
+    folder.mkdir(parents=True)
     loop = VersionLoop(folder / "rules.json", matcher, say, agents=agents)
     specs, name, results = [], "", []
     with (folder / "requests.jsonl").open("w", encoding="utf-8") as record:
@@ -93,10 +99,11 @@ def run(targets, matcher_name: str, folder: Path, say, agents=None) -> tuple[lis
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     except OSError:  # git is not installed here, for example in the Docker image
         commit = ""
+    model = record_model() if record_model else None
     (folder / "summary.json").write_text(json.dumps({
-        "target": name, "matcher": used, "code_commit": commit, "spec_sha256": specs,
+        "target": name, "matcher": used, "model": model, "code_commit": commit, "spec_sha256": specs,
         "versions": [asdict(r) for r in results]}, indent=2))
-    (folder / "SUMMARY.md").write_text(summary(name, used, results))
+    (folder / "SUMMARY.md").write_text(summary(name, used, results, model))
     return results, loop
 
 
@@ -105,8 +112,19 @@ BEFORE = {"": "", "safe": " (an earlier version refused this)", "found": " (know
 SHOWN = " (this person's lists also show the object, so check that it is not shared on purpose)"
 
 
-def summary(name: str, matcher: str, results: list[VersionResult]) -> str:
-    lines = [f"# {name}: {len(results)} version{'s' if len(results) != 1 else ''}", "", f"Matcher: {matcher}", "",
+def model_lines(model: dict | None) -> list[str]:
+    if not model:
+        return []
+    def setting(key):
+        return "model default" if model[key] is None else model[key]
+    lines = [f"Model: {model['name']} (build {model['digest'][:12] or 'unknown'}), temperature {setting('temperature')}, seed {setting('seed')}",
+             "", "| Agent | Questions | Unusable replies | Unusable suggestions | Tokens in | Tokens out |", "|---|---|---|---|---|---|"]
+    return lines + [f"| {agent} | {u['calls']} | {u['bad_replies']} | {u['bad_items']} | {u['input_tokens']} | {u['output_tokens']} |"
+                    for agent, u in model["agents"].items()] + [""]
+
+
+def summary(name: str, matcher: str, results: list[VersionResult], model: dict | None = None) -> str:
+    lines = [f"# {name}: {len(results)} version{'s' if len(results) != 1 else ''}", "", f"Matcher: {matcher}", "", *model_lines(model),
              "| Version | New endpoints | New flaws | Repaired | Old repairs still holding | Made again | Normal use served | Requests |",
              "|---|---|---|---|---|---|---|---|"]
     for r in results:
@@ -131,8 +149,8 @@ def new_folder(label: str) -> Path:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--matcher", choices=("none", "rules", "trained", "agent"), default="rules",
-                        help="trained adds our text model; agent asks a local language model. Both are experimental")
+    parser.add_argument("--matcher", choices=("none", "rules", "trained", "agent"),
+                        help="default: rules. trained adds our text model; agent asks a local language model. Both are experimental")
     parser.add_argument("--fixture", type=Path, help="who can sign in to your API, and how. See research/devlab/fixture.json")
     parser.add_argument("--url", action="append", default=[], help="one address per version, oldest first")
     parser.add_argument("--serve", type=int, metavar="PORT", help="keep the guard running in front of the last version")
@@ -142,14 +160,16 @@ def main():
     args = parser.parse_args()
     if bool(args.fixture) != bool(args.url):
         parser.error("--fixture and --url go together")
+    if args.agents and args.matcher:
+        parser.error("--agents brings its own mapper, so --matcher would be ignored")
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
     label = "agents" if args.agents else ("practice" if not args.fixture else args.fixture.stem)
     folder = args.output or new_folder(label)
     targets = (lambda log: real_targets(args.fixture, args.url, log)) if args.fixture else practice_targets
-    agents = build_agents()[1] if args.agents else None
     try:
-        _, loop = run(targets, args.matcher, folder, lambda text: print(text, flush=True), agents=agents)
-    except (TargetError, SpecError, OSError, ValueError) as exc:
+        agents = build_agents()[1] if args.agents else None
+        _, loop = run(targets, args.matcher or "rules", folder, lambda text: print(text, flush=True), agents=agents)
+    except (TargetError, SpecError, ModelError, OSError, ValueError) as exc:
         raise SystemExit(f"Stopped: {exc}")
     print(f"\n{(folder / 'SUMMARY.md').read_text()}\nSaved in {folder}")
     if args.serve:

@@ -40,8 +40,11 @@ The four agents ask a **local language model** at every step. Install [Ollama](h
 ollama pull qwen2.5
 ```
 
-The runner reads the model name from `MODEL` (default `qwen2.5`). If Ollama is not running, agents mode still
-works — the agents simply propose nothing and the loop falls back to what the deterministic checks find alone.
+The runner reads the model name from `MODEL` (default `qwen2.5`). There is no fallback, because agents are compared
+with the rules: if Ollama is off, the model is missing or a reply takes longer than `MODEL_TIMEOUT` seconds (default 120),
+the run stops and says why. A reply the agents cannot use is counted as a failed suggestion and the run goes on.
+`MODEL_TEMPERATURE` and `MODEL_SEED` are optional. Each run saves the model, its build, these settings and the counts
+in `summary.json` and `SUMMARY.md`.
 The **Rules baseline** mode needs no model at all.
 
 ### 4. Docker — only for the real targets
@@ -86,7 +89,7 @@ The same thing from the command line:
 .venv/bin/python -m unittest discover -s tests
 ```
 
-213 tests should pass. (Two stderr lines — "Policy read failed" and "matcher model could not be loaded" — are
+233 tests should pass. (Two stderr lines — "Policy read failed" and "matcher model could not be loaded" — are
 expected messages from tests that exercise those error paths; they are not failures.)
 
 ---

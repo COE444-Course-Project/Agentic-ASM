@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 from evolve.spec_index import SpecError
 from evolve.target import Target, TargetError
+from scripts.attack_proposer import ModelError
 from scripts.run_versions import build_agents, choose_matcher, new_folder, run
 
 FIXTURE = ROOT / "research" / "devlab" / "memos.json"
@@ -147,17 +148,19 @@ def memos_targets(base_url: str, log):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default="http://localhost:5230", help="the running Memos (default %(default)s)")
-    parser.add_argument("--matcher", choices=("none", "rules", "trained", "agent"), default="rules")
+    parser.add_argument("--matcher", choices=("none", "rules", "trained", "agent"), help="default: rules")
     parser.add_argument("--agents", action="store_true", help="run the full agentic loop (needs Ollama)")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.agents and args.matcher:
+        parser.error("--agents brings its own mapper, so --matcher would be ignored")
 
     folder = args.output or new_folder("memos-agents" if args.agents else "memos")
-    agents = build_agents()[1] if args.agents else None
     try:
-        run(lambda log: memos_targets(args.url, log), args.matcher, folder,
+        agents = build_agents()[1] if args.agents else None
+        run(lambda log: memos_targets(args.url, log), args.matcher or "rules", folder,
             lambda text: print(text, flush=True), agents=agents)
-    except (TargetError, SpecError, OSError, ValueError) as exc:
+    except (TargetError, SpecError, ModelError, OSError, ValueError) as exc:
         raise SystemExit(f"Stopped: {exc}")
     print(f"\n{(folder / 'SUMMARY.md').read_text()}\nSaved in {folder}")
 

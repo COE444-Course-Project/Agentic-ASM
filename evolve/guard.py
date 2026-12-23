@@ -28,6 +28,7 @@ NOT_FORWARDED = {"host", "connection", "keep-alive", "te", "trailer", "transfer-
                  "content-type", "accept-encoding", "range", "if-none-match", "if-modified-since", "if-range", "forwarded"}
 NOT_RETURNED = {"connection", "keep-alive", "transfer-encoding", "content-length", "content-encoding", "upgrade", "trailer"}
 FILES = re.compile(r"(image|audio|video)/.+|application/(octet-stream|pdf|zip)")
+SOURCE = re.compile(r"GET (/[^\s\x00-\x1f\x7f]*)")  # looking up an owner may only read, never change anything
 UNSAFE_VALUE = re.compile(r"[\x00-\x1f\x7f\\/;]|%[0-9a-fA-F]{2}|^\.{1,2}$")
 
 
@@ -43,6 +44,8 @@ class Rule:
     template: str = ""  # the finding this rule came from
 
     def __post_init__(self):
+        if not all(isinstance(v, str) for v in (self.operation, self.check, self.where, self.field, self.source, self.result)):
+            raise ValueError("every part of a rule is text")
         needs = {"caller_is": ("where", "field"), "owner_in_reply": ("field",), "role": ("roles",),
                  "owner_of": ("where", "field", "source", "result"), "in_own_list": ("where", "field", "source", "result")}
         if self.check not in CHECKS or not all(getattr(self, name) for name in needs[self.check]):
@@ -272,10 +275,10 @@ class Guard:
         if rule.check == "caller_is":
             allowed = all(str(i) == caller[0] for i in ids)
         elif rule.check == "in_own_list":
-            source = rule.source.split(" ", 1)
-            if len(source) != 2:
+            source = SOURCE.fullmatch(rule.source)
+            if not source:
                 raise refuse  # a source the guard cannot run denies the request; it is never a crash
-            listed = self.target._request(source[0], source[1], headers)
+            listed = self.target._request("GET", source[1], headers)
             own = {str(v) for v in dig(listed.data, rule.result)} if listed.ok else set()
             allowed = all(str(i) in own for i in ids)
         else:
@@ -284,14 +287,11 @@ class Guard:
             raise refuse
 
     def _owner(self, rule: Rule, object_id) -> str | None:
-        source = rule.source.split(" ", 1)
-        if len(source) != 2:
+        source = SOURCE.fullmatch(rule.source)
+        named = re.findall(r"\{\+?([^}]*)\}", source[1]) if source else []
+        if len(named) != 1:
             return None  # cannot look the owner up, so no match: the request is denied, not crashed
-        method, template = source
-        parameter = re.search(r"\{\+?([^}]*)\}", template)
-        if parameter is None:
-            return None
-        reply = self.target.send(self.target.lookup["name"], method, fill_path(template, {parameter[1]: object_id})) \
+        reply = self.target.send(self.target.lookup["name"], "GET", fill_path(source[1], {named[0]: object_id})) \
             if self.target.lookup else None
         owners = dig(reply.data, rule.result) if reply and reply.ok else []
         return str(owners[0]) if len(owners) == 1 and is_id(owners[0]) else None

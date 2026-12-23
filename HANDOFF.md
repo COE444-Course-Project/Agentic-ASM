@@ -204,7 +204,7 @@ Read this part, then `docs/superpowers/specs/2026-12-22-multi-version-matcher-de
 4. Every endpoint without a working repair is attacked in every version, also when its part of the API file did not change:
    the server can lose a check without showing it. New and changed endpoints go first.
 5. The Matcher links endpoints to resources of earlier versions, at most 3 links each. The first version has no earlier
-   resources, so it is skipped there.
+   resources, so there it links to the version's own. The rules and the agents get the same list.
 6. For each endpoint, `Explorer.attempts` builds requests with one person's values and `Judge.run` sends them as the
    other person. The plain request goes first, then one per link if the link gives a different request. Verdicts are
    `violated`, `blocked` or `inconclusive`. If a request has two ids, each is also tried alone (`crossed`). For writes, the

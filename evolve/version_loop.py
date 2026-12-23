@@ -82,7 +82,7 @@ class VersionLoop:
         self.connect = connect or (lambda guard: httpx.Client(transport=httpx.WSGITransport(guard), base_url="http://guard"))
         self.rules.write([])
         self.previous: SpecIndex | None = None
-        self.resources: dict = {}  # resources already seen in an earlier version
+        self.resources: dict = {}  # resources already seen in an earlier version, or in the first one its own
         self.proven: dict[str, Finding] = {}
         self.refused: set[str] = set()  # endpoints that refused every attack in some earlier version
 
@@ -107,7 +107,9 @@ class VersionLoop:
         check += [op for op in index.operations if op not in check and op.key not in self.proven]
         check = [op for op in check if op.key in explorer.operations and not self._signs_in(op)]
         fresh = {op.key for op in added + changed}
-        links = self._match(check) if self.previous else {}
+        if not self.previous:  # nothing came before, so links can only point at what this version itself holds
+            self.resources = {resource.id: resource for resource in build_resources(index)}
+        links = self._match(check)
         result.links = [asdict(m) for found in links.values() for m in found]
         # Endpoints that reach data already known to be exposed come first, then the rest of the links, then everything else.
         exposed = {f.resource for f in self.proven.values()}
