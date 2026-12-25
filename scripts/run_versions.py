@@ -17,6 +17,7 @@ import json
 import logging
 from pathlib import Path
 import subprocess
+import time
 
 import httpx
 import sys
@@ -76,34 +77,44 @@ def build_agents(model=None):
     model.check()
     mapper = AgentMatcher(ModelProposer(model, "mapper"))
     agents = Agents(mapper=mapper, attacker=AgentAttacker(ModelProposer(model, "attacker")),
-                    defender=RuleModelProposer(model), bypass=RouteModelProposer(model), record=model.record)
+                    defender=RuleModelProposer(model), bypass=RouteModelProposer(model), model=model)
     return mapper, agents, f"four agents, local model {model.name}"
 
 
-def run(targets, matcher_name: str, folder: Path, say, agents=None) -> tuple[list[VersionResult], VersionLoop]:
-    """Run the loop and save everything needed to check it later."""
+def run(targets, matcher_name: str, folder: Path, say, agents=None, remember=True) -> tuple[list[VersionResult], VersionLoop]:
+    """Run the loop and save everything needed to check it later. remember=False starts from nothing in every version."""
+    start = time.monotonic()
     if agents is not None:
-        matcher, used, record_model = agents.mapper, "four agents", agents.record
+        matcher, used, model = agents.mapper, "four agents", agents.model
     else:
         matcher, used = choose_matcher(matcher_name)
-        record_model = matcher.proposer.model.record if matcher_name == "agent" else None
+        model = matcher.proposer.model if matcher_name == "agent" else None
     folder.mkdir(parents=True)
-    loop = VersionLoop(folder / "rules.json", matcher, say, agents=agents)
+    if model:
+        def save_question(entry):
+            with (folder / "model.jsonl").open("a", encoding="utf-8") as questions:
+                questions.write(json.dumps(entry) + "\n")
+        model.log = save_question
+    def new_loop():
+        return VersionLoop(folder / "rules.json", matcher, say, agents=agents)
+    loop = new_loop()
     specs, name, results = [], "", []
     with (folder / "requests.jsonl").open("w", encoding="utf-8") as record:
         for target in targets(lambda entry: record.write(json.dumps(entry) + "\n")):
             name = target.name
+            if results and not remember:
+                loop = new_loop()
             results.append(loop.version(target))
             specs.append(hashlib.sha256(json.dumps(target.spec(), sort_keys=True).encode()).hexdigest())
     try:
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     except OSError:  # git is not installed here, for example in the Docker image
         commit = ""
-    model = record_model() if record_model else None
+    used_model = model.record() if model else None
     (folder / "summary.json").write_text(json.dumps({
-        "target": name, "matcher": used, "model": model, "code_commit": commit, "spec_sha256": specs,
+        "target": name, "matcher": used, "model": used_model, "seconds": round(time.monotonic() - start, 2), "code_commit": commit, "spec_sha256": specs,
         "versions": [asdict(r) for r in results]}, indent=2))
-    (folder / "SUMMARY.md").write_text(summary(name, used, results, model))
+    (folder / "SUMMARY.md").write_text(summary(name, used, results, used_model))
     return results, loop
 
 

@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 import sys
 sys.path.insert(0, str(ROOT))
 
-from evolve.target import Target
+from evolve.target import Target, TargetError
 from scripts.run_versions import practice_targets, real_targets
 from scripts.run_memos import memos_targets
 
@@ -32,6 +32,7 @@ DEVLAB = ROOT / "research" / "devlab"
 VAMPI_URL = os.environ.get("VAMPI_URL", "http://localhost:5002")
 MEMOS_URL = os.environ.get("MEMOS_URL", "http://localhost:5230")
 GROWING_URL = os.environ.get("GROWING_URL", "http://localhost:8000")
+GROWING_START = "LAB_INITIAL_COLLECTIONS=15 LAB_GROWTH_SECONDS=0 docker compose -f compose.lab.yml up -d growing-api"
 
 
 class WhoamiTransport(httpx.BaseTransport):
@@ -41,8 +42,8 @@ class WhoamiTransport(httpx.BaseTransport):
 
     ROLES = {"alice": "user", "bob": "user", "admin": "admin"}
 
-    def __init__(self):
-        self.inner = httpx.HTTPTransport()
+    def __init__(self, inner: httpx.BaseTransport | None = None):
+        self.inner = inner or httpx.HTTPTransport()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/__whoami__":
@@ -55,8 +56,18 @@ class WhoamiTransport(httpx.BaseTransport):
         return self.inner.handle_request(request)
 
 
-def growing_targets(base_url: str, log):
-    client = httpx.Client(base_url=base_url, transport=WhoamiTransport(), timeout=30)
+def growing_targets(base_url: str, log, inner: httpx.BaseTransport | None = None):
+    client = httpx.Client(base_url=base_url, transport=WhoamiTransport(inner), timeout=30)
+    # The loop puts the lab back after every change it tests, and the lab then starts again with its initial collections.
+    # With none, or while it still grows, the run would attack nothing or a moving target and report it as safe.
+    try:
+        growth = client.get("/admin/growth").json()
+        ready = growth["paused"] or not growth["growth_seconds"]
+        ready = ready and client.post("/admin/reset").json()["collections"] > 0
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise TargetError(f"the growing lab did not answer as expected: {type(exc).__name__}") from exc
+    if not ready:
+        raise TargetError(f"the growing lab must start full and stand still. Start it with: {GROWING_START}")
     yield Target(json.loads((DEVLAB / "growing.json").read_text()), client, log)
 
 
@@ -79,7 +90,7 @@ TARGETS: dict[str, dict] = {
     "growing": {
         "label": "Growing API lab", "needs_container": True, "url": GROWING_URL,
         "blurb": "Our self-growing FastAPI lab (compose.lab.yml). One live version here.",
-        "start": "docker compose -f compose.lab.yml up -d growing-api",
+        "start": GROWING_START,
         "make": lambda log: growing_targets(GROWING_URL, log)},
     "vampi": {
         "label": "VAmPI (vulnerable)", "needs_container": True, "url": VAMPI_URL,

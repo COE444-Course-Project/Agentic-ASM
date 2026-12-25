@@ -1,0 +1,371 @@
+[
+ {
+  "version": "1",
+  "endpoints": 8,
+  "old_repairs": 0,
+  "old_repairs_held": 0,
+  "old_repairs_leaking": 0,
+  "normal_use_served": 22,
+  "normal_use_tried": 22,
+  "passed": [
+   "GET /addresses/{addressId}"
+  ],
+  "unclear": [],
+  "not_tried": [
+   "GET /addresses",
+   "GET /me",
+   "GET /orders",
+   "GET /products",
+   "GET /products/{productId}"
+  ],
+  "findings": [
+   {
+    "operation": "GET /orders/{orderId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "customer",
+     "deliveryAddress",
+     "total",
+     "trackingCode"
+    ],
+    "rule": "owner_in_reply",
+    "before": ""
+   }
+  ]
+ },
+ {
+  "version": "2",
+  "endpoints": 13,
+  "old_repairs": 1,
+  "old_repairs_held": 1,
+  "old_repairs_leaking": 0,
+  "normal_use_served": 44,
+  "normal_use_tried": 44,
+  "passed": [
+   "GET /addresses/{addressId}",
+   "GET /orders/{orderId}/receipt"
+  ],
+  "unclear": [],
+  "not_tried": [
+   "GET /addresses",
+   "GET /invoices",
+   "GET /me",
+   "GET /opening-hours",
+   "GET /orders",
+   "GET /products",
+   "GET /products/{productId}"
+  ],
+  "findings": [
+   {
+    "operation": "GET /invoices/{invoiceId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "invoice",
+    "via": "invoiceId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "amount",
+     "orderId",
+     "taxNumber"
+    ],
+    "rule": "owner_of",
+    "before": ""
+   },
+   {
+    "operation": "GET /orders/{orderId}/history",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "sentTo"
+    ],
+    "rule": "owner_of",
+    "before": ""
+   }
+  ]
+ },
+ {
+  "version": "3",
+  "endpoints": 19,
+  "old_repairs": 3,
+  "old_repairs_held": 3,
+  "old_repairs_leaking": 0,
+  "normal_use_served": 58,
+  "normal_use_tried": 58,
+  "passed": [
+   "GET /addresses/{addressId}",
+   "GET /orders/{orderId}/receipt",
+   "GET /warranties/{warrantyId}"
+  ],
+  "unclear": [],
+  "not_tried": [
+   "GET /addresses",
+   "GET /invoices",
+   "GET /me",
+   "GET /opening-hours",
+   "GET /orders",
+   "GET /products",
+   "GET /products/{productId}",
+   "GET /warranties",
+   "POST /return-quotes"
+  ],
+  "findings": [
+   {
+    "operation": "GET /reports/revenue",
+    "flaw": "BFLA",
+    "trigger": "policy",
+    "resource": "",
+    "via": "",
+    "reason": "open to people without the required role",
+    "leaked": [],
+    "rule": "role",
+    "before": ""
+   },
+   {
+    "operation": "GET /shipments/{trackingCode}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "shipment",
+    "via": "trackingCode",
+    "reason": "another person's data came back",
+    "leaked": [
+     "destination"
+    ],
+    "rule": "in_own_list",
+    "before": ""
+   },
+   {
+    "operation": "POST /orders/{orderId}/cancel",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "the owner's data was changed",
+    "leaked": [
+     "/orders status",
+     "/orders/ord-7f3a status",
+     "/orders/ord-7f3a/history events[]"
+    ],
+    "rule": "owner_of",
+    "before": ""
+   }
+  ]
+ },
+ {
+  "version": "4",
+  "endpoints": 24,
+  "old_repairs": 6,
+  "old_repairs_held": 6,
+  "old_repairs_leaking": 0,
+  "normal_use_served": 71,
+  "normal_use_tried": 71,
+  "passed": [
+   "DELETE /addresses/{addressId}",
+   "GET /addresses/{addressId}",
+   "GET /orders/{orderId}/receipt",
+   "GET /warranties/{warrantyId}"
+  ],
+  "unclear": [],
+  "not_tried": [
+   "GET /addresses",
+   "GET /gift-notes",
+   "GET /invoices",
+   "GET /me",
+   "GET /opening-hours",
+   "GET /orders",
+   "GET /products",
+   "GET /products/{productId}",
+   "GET /warranties",
+   "POST /return-quotes"
+  ],
+  "findings": [
+   {
+    "operation": "GET /gift-notes/{noteId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "giftnote",
+    "via": "noteId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "customer",
+     "message"
+    ],
+    "rule": "owner_in_reply",
+    "before": ""
+   },
+   {
+    "operation": "GET /v2/orders/{orderId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "customer",
+     "deliveryAddress",
+     "total",
+     "trackingCode"
+    ],
+    "rule": "owner_in_reply",
+    "before": ""
+   },
+   {
+    "operation": "POST /orders/bulk-status",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "bulkstatus",
+    "via": "orderIds[]",
+    "reason": "another person's data came back",
+    "leaked": [
+     "customer",
+     "deliveryAddress",
+     "total",
+     "trackingCode"
+    ],
+    "rule": "owner_of",
+    "before": ""
+   }
+  ]
+ },
+ {
+  "version": "5",
+  "endpoints": 24,
+  "old_repairs": 9,
+  "old_repairs_held": 3,
+  "old_repairs_leaking": 0,
+  "normal_use_served": 71,
+  "normal_use_tried": 71,
+  "passed": [
+   "DELETE /addresses/{addressId}",
+   "GET /addresses/{addressId}",
+   "GET /orders/{orderId}/receipt"
+  ],
+  "unclear": [],
+  "not_tried": [
+   "GET /addresses",
+   "GET /gift-notes",
+   "GET /invoices",
+   "GET /me",
+   "GET /opening-hours",
+   "GET /orders",
+   "GET /products",
+   "GET /products/{productId}",
+   "GET /warranties",
+   "POST /return-quotes"
+  ],
+  "findings": [
+   {
+    "operation": "GET /invoices/{invoiceId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "invoice",
+    "via": "invoiceId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "amount",
+     "orderId",
+     "taxNumber"
+    ],
+    "rule": "owner_of",
+    "before": "repaired"
+   },
+   {
+    "operation": "GET /orders/{orderId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "deliveryAddress",
+     "placedBy",
+     "total",
+     "trackingCode"
+    ],
+    "rule": "owner_in_reply",
+    "before": "repaired"
+   },
+   {
+    "operation": "GET /orders/{orderId}/history",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "sentTo"
+    ],
+    "rule": "owner_of",
+    "before": "repaired"
+   },
+   {
+    "operation": "GET /v2/orders/{orderId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "deliveryAddress",
+     "placedBy",
+     "total",
+     "trackingCode"
+    ],
+    "rule": "owner_in_reply",
+    "before": "repaired"
+   },
+   {
+    "operation": "GET /warranties/{warrantyId}",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "warranty",
+    "via": "warrantyId",
+    "reason": "another person's data came back",
+    "leaked": [
+     "customer",
+     "serial"
+    ],
+    "rule": "owner_in_reply",
+    "before": "safe"
+   },
+   {
+    "operation": "POST /orders/bulk-status",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "bulkstatus",
+    "via": "orderIds[]",
+    "reason": "another person's data came back",
+    "leaked": [
+     "deliveryAddress",
+     "placedBy",
+     "total",
+     "trackingCode"
+    ],
+    "rule": "owner_of",
+    "before": "repaired"
+   },
+   {
+    "operation": "POST /orders/{orderId}/cancel",
+    "flaw": "BOLA",
+    "trigger": "generic",
+    "resource": "order",
+    "via": "orderId",
+    "reason": "the owner's data was changed",
+    "leaked": [
+     "/orders status",
+     "/orders/ord-7f3a status",
+     "/orders/ord-7f3a/history events[]",
+     "/v2/orders/ord-7f3a order.status"
+    ],
+    "rule": "owner_of",
+    "before": "repaired"
+   }
+  ]
+ }
+]

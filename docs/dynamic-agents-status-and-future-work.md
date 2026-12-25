@@ -52,7 +52,7 @@ The **Rules baseline** mode needs no model at all.
 The built-in practice shop runs in-process and needs no Docker. The three real targets each run as a container:
 
 ```bash
-docker compose -f compose.lab.yml up -d growing-api
+LAB_INITIAL_COLLECTIONS=15 LAB_GROWTH_SECONDS=0 docker compose -f compose.lab.yml up -d growing-api
 ```
 ```bash
 docker compose up -d vampi-vulnerable vampi-secure
@@ -89,7 +89,7 @@ The same thing from the command line:
 .venv/bin/python -m unittest discover -s tests
 ```
 
-233 tests should pass. (Two stderr lines — "Policy read failed" and "matcher model could not be loaded" — are
+250 tests should pass. (Two stderr lines — "Policy read failed" and "matcher model could not be loaded" — are
 expected messages from tests that exercise those error paths; they are not failures.)
 
 ---
@@ -132,9 +132,11 @@ paired tests, and a pre-stated "falsified if" condition per experiment. None of 
 - **Memos** finds a genuine BOLA (`DELETE /api/memo/{memoId}` lets a non-owner delete another user's memo) but
   **cannot repair it**: the fixture (`research/devlab/memos.json`) has no owner-lookup account, so no `owner_of`
   rule can be built. Adding a host/owner "lookup" identity should unblock the repair — a concrete, small task.
-- The **growing lab** currently returns **0 findings** through the version loop. It reads 70 endpoints without a
-  crash, but either the attacks aren't reaching the injected flaws or the synthetic whoami/fixture is wrong.
-  Someone should find out why and make it surface at least the flaws the lab injects.
+- The **growing lab** returned **0 findings** for two reasons, both fixed. The loop's reset emptied the lab, so it
+  must now start full and stand still (the command above); otherwise the run stops and says so. And the lab lists ids
+  under `/items` while the flaws are under `/documents` and others, so the loop now also tries ids listed under the
+  same parent address. It finds 6 of the 8 flaw types. **B4** (a batch read that checks only the first id) and **B6**
+  (a share link made by someone else) need new attacks. Checked inside the tests, not yet on the container.
 - The **Memos OpenAPI spec is hand-written** (`research/devlab/memos-openapi.json`) because Memos ships none. It
   may be incomplete or wrong; it needs checking against the real API surface.
 
@@ -155,16 +157,17 @@ bypass search. None are built. Without them there is nothing to compare the loop
 
 In rough priority order:
 
-1. **A statistical run harness** (Phase 2 "run harness" + Phase 4 "checks"). One config per experiment; every run
+1. **A statistical run harness: built** (`scripts/run_experiment.py`), but the experiments still have to be run
+   (Phase 2 "run harness" + Phase 4 "checks"). One config per experiment; every run
    saves its configuration, target version, code commit and raw results. Then run each target **N ≥ 10** times and
    report found / repaired / wrongly-denied / requests / tokens / time with confidence intervals. This is the
    single most valuable piece of test infrastructure to add, and it is what turns the anecdotes in 2.1 into a result.
-2. **Guard fuzz / property tests.** The crash we just fixed came from the model proposing a malformed rule field.
+2. **Guard fuzz / property tests: done** (`tests/test_model_agents.py`). The crash we just fixed came from the model proposing a malformed rule field.
    The guard must be robust to *any* model output. Add a test that feeds every `Rule` field adversarial values and
    asserts the guard always denies or refuses — never crashes, never forwards an unchecked request.
-3. **Golden regression tests per target.** Freeze the current findings for practice / VAmPI / Memos so a future
+3. **Golden regression tests per target: done for the practice shop** (`tests/test_golden.py`). Freeze the current findings for practice / VAmPI / Memos so a future
    change that silently drops a finding is caught.
-4. **Fix the growing lab (2.3) with a test** that asserts the growing fixture surfaces the flaws it injects.
+4. **Fix the growing lab (2.3) with a test: done, except B4 and B6** (`tests/test_growing_lab_loop.py`). It asserts the growing fixture surfaces the flaws it injects.
 5. **Repair tests on real targets:** add owner-lookup accounts to `memos.json` / `vampi.json` and assert a repair
    actually lands.
 6. **The professor's experiment scripts E0–E5** (see the map below), each saving its own config/version/results and

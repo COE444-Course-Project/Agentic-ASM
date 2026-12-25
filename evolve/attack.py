@@ -8,7 +8,7 @@ from urllib.parse import quote, urlencode
 
 from evolve.guard import fill_path
 from evolve.names import GENERIC, id_target, is_identifier, resource_key, tokens
-from evolve.resources import path_resources
+from evolve.resources import SKIP_SEGMENT, path_resources
 from evolve.spec_index import Operation
 from evolve.target import Reply, Target, TargetError, is_id
 
@@ -25,6 +25,12 @@ def same_name(a: str, b: str) -> bool:
 
 def parameters(path: str) -> list[str]:
     return [name.lstrip("+") for name in re.findall(r"\{([^}]*)\}", path)]
+
+
+def parent(path: str) -> str:
+    """'/api/team/items/{id}' -> '/api/team/'. Empty when nothing but a version or 'api' is left, since everything shares that."""
+    parts = path.split("{")[0].strip("/").split("/")[:-1]
+    return "/" + "/".join(parts) + "/" if any(not SKIP_SEGMENT.fullmatch(part) for part in parts) else ""
 
 
 def leaves(data, path: str = ""):
@@ -74,6 +80,7 @@ class Sent:
     where: str
     field: str
     value: object
+    guessed: bool = field(default=False, compare=False)  # the id was listed by a neighbouring endpoint, not by this one
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,10 @@ class Attempt:
     ids: tuple[Sent, ...] = field(default=(), compare=False)  # every id in the request
     attacker: str = ""  # set when the request mixes one id of the owner's with the attacker's own
     own_path: str = field(default="", compare=False)  # where the owner reads the same thing
+
+    @property
+    def guessed(self) -> bool:
+        return any(s.guessed for s in self.ids)
 
 
 @dataclass
@@ -157,20 +168,30 @@ class Explorer:
                 if parameters(op.path):
                     for who in self.people:
                         for attempt in self.attempts(op, who, None)[:MAX_OBJECTS]:
-                            self._open(who, op, attempt.path)
+                            self._open(who, op, attempt.path, attempt.guessed)
         self.staff_replies = {}
         if self.staff_role:
             for place in dict.fromkeys(p for who in self.people for p, reply in self.replies[who].items() if reply.ok):
                 self.staff_replies[place] = self.target.send(self.target.lookup["name"], "GET", place[1])
 
-    def _open(self, who: str, op: Operation, path: str) -> None:
+    def _open(self, who: str, op: Operation, path: str, guessed: bool = False) -> None:
         if (op.key, path) in self.replies[who]:
             return
         reply = self.target.send(who, "GET", path)
+        if guessed and not self.names(who, reply.data, op):
+            return  # a guessed id opened something, but nothing says it is this person's
         self.replies[who][op.key, path] = reply
         if reply.ok:
-            collection = re.sub(r"/[^/]*\{[^}]*\}[^/]*$", "", op.path)
+            collection = self._collection(op)
             self.records[who] += [Record(op.key, collection, values) for values in objects(reply.data)]
+
+    @staticmethod
+    def _collection(op: Operation) -> str:
+        return re.sub(r"/[^/]*\{[^}]*\}[^/]*$", "", op.path)
+
+    def names(self, who: str, data, op: Operation) -> bool:
+        """Does this reply say that it is about this person?"""
+        return any(self.is_person(who, name, v, self._collection(op)) for values in objects(data) for name, v in values)
 
     def belongs_to(self, who: str, record: Record) -> bool:
         """It names its owner, or nobody else is shown it."""
@@ -209,6 +230,15 @@ class Explorer:
                     ranked.append((2, value))
         return list(dict.fromkeys(value for _, value in sorted(ranked, key=lambda pair: pair[0])))
 
+    def _neighbours_ids(self, who: str, name: str, path: str) -> list:
+        """Ids this person was shown under the same parent address: /team/items lists 1, so try /team/documents/1.
+        Only a guess, used when nothing better is known. It counts only if the reply then names the person."""
+        if not is_identifier(name):
+            return []
+        return list(dict.fromkeys(
+            value for record in self.records[who] if (near := parent(f"{record.collection}/")) and path.startswith(near)
+            and self.belongs_to(who, record) for key, value in record.values if key.lower() in ("id", "uuid") and is_id(value)))
+
     @staticmethod
     def resource_of(path: str) -> str:
         """'/v2/orders/{orderId}/history' -> 'order'."""
@@ -224,7 +254,9 @@ class Explorer:
             values = self.own_values(owner, name, collection, self.resource_of(f"{collection}/{{id}}"))
             if not values and match and same_name(match.via_field, name):
                 values = self.own_values(owner, name, "", match.resource)
-            choices = [(*chosen, Sent("path", name, v)) for chosen in choices for v in values[:MAX_OBJECTS]]
+            guessed = not values
+            values = values or self._neighbours_ids(owner, name, op.path)
+            choices = [(*chosen, Sent("path", name, v, guessed)) for chosen in choices for v in values[:MAX_OBJECTS]]
         named = []
         for f in op.fields:
             if f.location not in ("body", "query") or not re.fullmatch(r"[^.\[\]]+", f.json_path):
@@ -232,8 +264,10 @@ class Explorer:
             values = self.own_values(owner, f.name, "", id_target(f.name)) if self._names_an_object(f.name) else []
             if not values and match and match.via_field == f.json_path:
                 values = self.own_values(owner, f.name, "", match.resource)
+            guessed = not values
+            values = values or self._neighbours_ids(owner, f.name, op.path)
             if values:
-                named.append(Sent(f.location, f.name + ("[]" if f.type == "array" and f.location == "body" else ""), values[0]))
+                named.append(Sent(f.location, f.name + ("[]" if f.type == "array" and f.location == "body" else ""), values[0], guessed))
         return [self._build(op, (*chosen, *named), owner, match) for chosen in choices if chosen or named]
 
     def _build(self, op: Operation, ids: tuple[Sent, ...], owner: str, match=None, **more) -> Attempt:
@@ -302,6 +336,8 @@ class Judge:
         own = self.target.send(attempt.owner, "GET", attempt.own_path)
         if not own.ok or own.data is None:
             return Outcome("inconclusive", "the owner could not read it either", owner_reply=own)
+        if attempt.guessed and not self.explorer.names(attempt.owner, own.data, attempt.operation):
+            return Outcome("inconclusive", "the id was a guess, and the reply does not say whose object it is", owner_reply=own)
         reply = self.target.send(attacker, "GET", attempt.path, client=client)
         if refused := self._refused(reply):
             refused.owner_reply = own

@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections import Counter
 import json
 import os
+import time
 
 import httpx
 
@@ -43,6 +44,7 @@ class LocalModel:
         self.base_url, self.digest = base_url, ""
         self.client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self.used: dict[str, Counter] = {}
+        self.log = lambda entry: None  # gets every question with its answer
 
     def _call(self, method: str, path: str, **more) -> dict:
         try:
@@ -73,11 +75,16 @@ class LocalModel:
     def ask(self, agent: str, prompt: str, wanted: str) -> list[dict]:
         """The objects in the list called `wanted`. Anything of another shape is counted and left out."""
         options = {k: v for k, v in (("temperature", self.temperature), ("seed", self.seed)) if v is not None}
+        start = time.monotonic()
         data = self._call("POST", "/api/chat", json={
             "model": self.name, "stream": False, "format": "json",
             "messages": [{"role": "user", "content": prompt}], **({"options": options} if options else {})})
         used = self._used(agent)
         used.update(calls=1, input_tokens=data.get("prompt_eval_count") or 0, output_tokens=data.get("eval_count") or 0)
+        message = data.get("message")
+        self.log({"agent": agent, "prompt": prompt, "reply": message.get("content") if isinstance(message, dict) else None,
+                  "seconds": round(time.monotonic() - start, 2), "input_tokens": data.get("prompt_eval_count"),
+                  "output_tokens": data.get("eval_count")})
         try:
             items = json.loads(data["message"]["content"])[wanted]
         except (KeyError, TypeError, ValueError, RecursionError):
